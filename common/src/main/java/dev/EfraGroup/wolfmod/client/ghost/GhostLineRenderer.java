@@ -1,6 +1,7 @@
 package dev.EfraGroup.wolfmod.client.ghost;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import dev.EfraGroup.wolfmod.client.GhostConfig;
 import dev.EfraGroup.wolfmod.client.ServerInfoManager;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.Camera;
@@ -21,9 +22,6 @@ import net.minecraft.util.math.Vec3d;
  * the live run so the finished portion does not clutter the track.
  */
 public final class GhostLineRenderer {
-
-    /** Offset above the recorded boat position, so the line is not buried in the road. */
-    private static final double HEIGHT_OFFSET = 0.06;
 
     /**
      * Distance from the camera beyond which points are skipped. Keeps vertex count sane on
@@ -58,39 +56,54 @@ public final class GhostLineRenderer {
         // drove through ice, water or terrain. It is drawn on top rather than occluded,
         // which matches how the server-side heart particles already read.
         RenderSystem.disableDepthTest();
-
-        VertexConsumer consumer = consumers.getBuffer(RenderLayer.getLines());
-        Vec3d previous = null;
-        for (int i = 0; i < line.pointCount(); i++) {
-            Vec3d point = line.pointAt(i);
-            if (point == null) {
-                continue;
+        try {
+            VertexConsumer consumer = consumers.getBuffer(RenderLayer.getLines());
+            if (consumer == null) {
+                return;
             }
-            if (previous != null && previous.squaredDistanceTo(point) > MAX_RENDER_DISTANCE_SQUARED) {
-                // Break the strip instead of bridging across the gap.
-                previous = null;
-                continue;
+            Vec3d previous = null;
+            for (int i = 0; i < line.pointCount(); i++) {
+                Vec3d point = line.pointAt(i);
+                if (point == null) {
+                    continue;
+                }
+                // Cull points that are too far from the camera, as documented, instead of
+                // (incorrectly) treating the inter-point distance as a camera distance.
+                if (cameraPos.squaredDistanceTo(point) > MAX_RENDER_DISTANCE_SQUARED) {
+                    previous = null;
+                    continue;
+                }
+                if (previous != null && previous.squaredDistanceTo(point) > MAX_RENDER_DISTANCE_SQUARED) {
+                    // Break the strip instead of bridging across the gap, but keep this point
+                    // as the start of the next strip instead of dropping it.
+                    previous = point;
+                    continue;
+                }
+                if (previous != null) {
+                    Vec3d prevNormal = cameraPos.subtract(previous);
+                    double prevLen = prevNormal.length();
+                    if (prevLen <= 0.0) prevNormal = new Vec3d(0.0, 1.0, 0.0);
+                    else prevNormal = prevNormal.multiply(1.0 / prevLen);
+                    Vec3d pointNormal = cameraPos.subtract(point);
+                    double pointLen = pointNormal.length();
+                    if (pointLen <= 0.0) pointNormal = new Vec3d(0.0, 1.0, 0.0);
+                    else pointNormal = pointNormal.multiply(1.0 / pointLen);
+                    consumer.vertex(matrices.peek().getPositionMatrix(),
+                                    (float) previous.x, (float) previous.y, (float) previous.z)
+                            .color(GhostConfig.get().lineColor)
+                            .normal((float) prevNormal.x, (float) prevNormal.y, (float) prevNormal.z);
+                    consumer.vertex(matrices.peek().getPositionMatrix(),
+                                    (float) point.x, (float) point.y, (float) point.z)
+                            .color(GhostConfig.get().lineColor)
+                            .normal((float) pointNormal.x, (float) pointNormal.y, (float) pointNormal.z);
+                }
+                previous = point;
             }
-            if (previous != null) {
-                consumer.vertex(matrices.peek().getPositionMatrix(),
-                                (float) previous.x, (float) previous.y, (float) previous.z)
-                        .color(line.color())
-                        .normal((float) (cameraPos.x - previous.x),
-                                (float) (cameraPos.y - previous.y),
-                                (float) (cameraPos.z - previous.z));
-                consumer.vertex(matrices.peek().getPositionMatrix(),
-                                (float) point.x, (float) point.y, (float) point.z)
-                        .color(line.color())
-                        .normal((float) (cameraPos.x - point.x),
-                                (float) (cameraPos.y - point.y),
-                                (float) (cameraPos.z - point.z));
-            }
-            previous = point;
+        } finally {
+            // Restore whatever the rest of the frame expects.
+            RenderSystem.enableDepthTest();
+            matrices.pop();
         }
-        matrices.pop();
-
-        // Restore whatever the rest of the frame expects.
-        RenderSystem.enableDepthTest();
     }
 
     /**

@@ -132,7 +132,8 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
 
     /** Whether the ground trail is enabled in the config. */
     public static boolean isLineVisible() {
-        return GhostConfig.get().renderLine;
+        GhostConfig config = GhostConfig.get();
+        return config.renderLine && config.renderPersonalBestLine;
     }
 
     /** Flips the ground trail and persists the choice. Returns the new state. */
@@ -202,6 +203,7 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
         discardBoat();
         discardRider();
         currentTrackId = null;
+        currentLine = null;
     }
 
     public static boolean toggleEnabled() {
