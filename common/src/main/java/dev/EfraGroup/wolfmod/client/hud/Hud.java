@@ -30,6 +30,8 @@ public class Hud {
     private static final int PAD_BOTTOM = 8;
     private static final int ROW_GAP = 3;
     private static final int ACCENT_W = 3;
+    private static final int SLIDE_H = 5;
+    private static final int SEG_GAP = 2;
     private static final int DOT = 5;
 
     public static void updateTime(String time) {
@@ -70,11 +72,29 @@ public class Hud {
         int labelW = renderer.getWidth(LABEL);
         int labelRowW = DOT + 4 + labelW;
 
+        // Delta slide bar (below the delta text): one segment per passed
+        // checkpoint, coloured green (ahead) / red (behind) / yellow (tie).
+        // Built purely from the local recording + reference checkpoint times,
+        // so it needs no extra server data.
+        java.util.List<Long> cpDeltas = java.util.Collections.emptyList();
+        int totalCps = 0;
+        try {
+            dev.EfraGroup.wolfmod.client.TimeTrial.WolfTimingClient timing =
+                    dev.EfraGroup.wolfmod.client.WolfClient.timing();
+            if (timing != null) {
+                cpDeltas = timing.checkpointDeltas();
+                totalCps = timing.totalCheckpoints();
+            }
+        } catch (RuntimeException ignored) {
+        }
+        boolean showSlideBar = !cpDeltas.isEmpty();
+
         int contentW = Math.max(labelRowW, timeW);
         int extras = 1 + ACCENT_W + 1 + PAD_X + PAD_X + 1;
         int w = contentW + extras;
         int h = 1 + PAD_TOP + fontHeight + ROW_GAP + fontHeight
                 + (deltaMs != null ? ROW_GAP + fontHeight : 0)
+                + (showSlideBar ? ROW_GAP + SLIDE_H + 2 : 0)
                 + PAD_BOTTOM + 1;
 
         int screenWidth = client.getWindow().getScaledWidth();
@@ -156,6 +176,30 @@ public class Hud {
             int deltaW = renderer.getWidth(deltaText);
             int deltaY = timeY + fontHeight + ROW_GAP;
             context.drawText(renderer, deltaText, contentX + (contentW - deltaW) / 2, deltaY, deltaColor, true);
+        }
+
+        // Delta slide bar: segments for each passed checkpoint (of totalCps),
+        // plus a dim slot for the finish. Green = ahead, red = behind, yellow = tie.
+        if (showSlideBar) {
+            int barY = (deltaMs != null ? timeY + fontHeight + ROW_GAP + fontHeight : timeY + fontHeight) + ROW_GAP + 1;
+            int slots = Math.max(cpDeltas.size() + 1, totalCps);
+            int barX = contentX;
+            int segW = Math.max(6, (contentW - (slots - 1) * SEG_GAP) / Math.max(1, slots));
+            for (int i = 0; i < slots; i++) {
+                int sx = barX + i * (segW + SEG_GAP);
+                int color;
+                Long d = i < cpDeltas.size() ? cpDeltas.get(i) : null;
+                if (d == null) {
+                    color = 0xFF3A3550; // not passed yet / no reference
+                } else if (d > 0L) {
+                    color = 0xFF00E676;
+                } else if (d < 0L) {
+                    color = 0xFFFF5252;
+                } else {
+                    color = 0xFFFFEB3B;
+                }
+                context.fill(sx, barY, sx + segW, barY + SLIDE_H, color);
+            }
         }
 
         context.getMatrices().pop();

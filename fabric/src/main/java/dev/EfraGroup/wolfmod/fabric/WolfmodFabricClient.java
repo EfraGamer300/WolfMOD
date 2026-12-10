@@ -41,6 +41,7 @@ public class WolfmodFabricClient implements net.fabricmc.api.ClientModInitialize
     private static KeyBinding toggleLineKeyBinding;
     private static KeyBinding toggleGhostKeyBinding;
     private static KeyBinding honkKeyBinding;
+    private static KeyBinding configScreenKeyBinding;
 
     @Override
     public void onInitializeClient() {
@@ -129,6 +130,15 @@ public class WolfmodFabricClient implements net.fabricmc.api.ClientModInitialize
                 GLFW.GLFW_KEY_H,
                 "category.wolfnmod.honk"
         ));
+
+        // F9 opens the main WolfMOD config screen (YACL) without going through
+        // Mod Menu. Rebindable in Options > Controls like every other keybind.
+        configScreenKeyBinding = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.wolfnmod.open_config",
+                InputUtil.Type.KEYSYM,
+                GLFW.GLFW_KEY_F9,
+                "category.wolfnmod.radio"
+        ));
     }
 
     private void registerPayloads() {
@@ -185,6 +195,9 @@ public class WolfmodFabricClient implements net.fabricmc.api.ClientModInitialize
             }
             if (honkKeyBinding.wasPressed()) {
                 dev.EfraGroup.wolfmod.client.HonkManager.tryHonk();
+            }
+            if (configScreenKeyBinding.wasPressed()) {
+                client.setScreen(WolfConfigScreen.create(client.currentScreen));
             }
         });
 

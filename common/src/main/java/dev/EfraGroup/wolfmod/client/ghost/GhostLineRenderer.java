@@ -1,6 +1,5 @@
 package dev.EfraGroup.wolfmod.client.ghost;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import dev.EfraGroup.wolfmod.client.GhostConfig;
 import dev.EfraGroup.wolfmod.client.ServerInfoManager;
 import net.minecraft.client.MinecraftClient;
@@ -23,12 +22,6 @@ import net.minecraft.util.math.Vec3d;
  */
 public final class GhostLineRenderer {
 
-    /**
-     * Distance from the camera beyond which points are skipped. Keeps vertex count sane on
-     * long laps and stops the trail of the previous run sitting across half the world.
-     */
-    private static final double MAX_RENDER_DISTANCE_SQUARED = 96.0 * 96.0;
-
     private GhostLineRenderer() {
     }
 
@@ -49,61 +42,39 @@ public final class GhostLineRenderer {
         }
 
         Vec3d cameraPos = camera.getPos();
+        // BoatLabs RecordingRenderer verbatim: one LINE_STRIP vertex per node,
+        // normal = (pos - prevPos) with NO normalization, depth test untouched.
+        // Every deviation from this (culling mid-strip, breaks, normalized
+        // normals, per-segment pairs) reintroduces the shimmer/glitch.
+        VertexConsumer consumer = consumers.getBuffer(RenderLayer.getLineStrip());
+        if (consumer == null) {
+            return;
+        }
         matrices.push();
         matrices.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z);
 
-        // Depth test off: the trail is a guide that has to stay readable even when the boat
-        // drove through ice, water or terrain. It is drawn on top rather than occluded,
-        // which matches how the server-side heart particles already read.
-        RenderSystem.disableDepthTest();
-        try {
-            VertexConsumer consumer = consumers.getBuffer(RenderLayer.getLines());
-            if (consumer == null) {
-                return;
+        float prevX = 0.0f, prevY = 0.0f, prevZ = 0.0f;
+        for (int i = 0; i < line.pointCount(); i++) {
+            Vec3d point = line.pointAt(i);
+            if (point == null) {
+                continue;
             }
-            Vec3d previous = null;
-            for (int i = 0; i < line.pointCount(); i++) {
-                Vec3d point = line.pointAt(i);
-                if (point == null) {
-                    continue;
-                }
-                // Cull points that are too far from the camera, as documented, instead of
-                // (incorrectly) treating the inter-point distance as a camera distance.
-                if (cameraPos.squaredDistanceTo(point) > MAX_RENDER_DISTANCE_SQUARED) {
-                    previous = null;
-                    continue;
-                }
-                if (previous != null && previous.squaredDistanceTo(point) > MAX_RENDER_DISTANCE_SQUARED) {
-                    // Break the strip instead of bridging across the gap, but keep this point
-                    // as the start of the next strip instead of dropping it.
-                    previous = point;
-                    continue;
-                }
-                if (previous != null) {
-                    Vec3d prevNormal = cameraPos.subtract(previous);
-                    double prevLen = prevNormal.length();
-                    if (prevLen <= 0.0) prevNormal = new Vec3d(0.0, 1.0, 0.0);
-                    else prevNormal = prevNormal.multiply(1.0 / prevLen);
-                    Vec3d pointNormal = cameraPos.subtract(point);
-                    double pointLen = pointNormal.length();
-                    if (pointLen <= 0.0) pointNormal = new Vec3d(0.0, 1.0, 0.0);
-                    else pointNormal = pointNormal.multiply(1.0 / pointLen);
-                    consumer.vertex(matrices.peek().getPositionMatrix(),
-                                    (float) previous.x, (float) previous.y, (float) previous.z)
-                            .color(GhostConfig.get().lineColor)
-                            .normal((float) prevNormal.x, (float) prevNormal.y, (float) prevNormal.z);
-                    consumer.vertex(matrices.peek().getPositionMatrix(),
-                                    (float) point.x, (float) point.y, (float) point.z)
-                            .color(GhostConfig.get().lineColor)
-                            .normal((float) pointNormal.x, (float) pointNormal.y, (float) pointNormal.z);
-                }
-                previous = point;
-            }
-        } finally {
-            // Restore whatever the rest of the frame expects.
-            RenderSystem.enableDepthTest();
-            matrices.pop();
+            float px = (float) point.x;
+            float py = (float) point.y;
+            float pz = (float) point.z;
+            // .vertex(MatrixStack.Entry, ...) — NOT getPositionMatrix(). The
+            // Entry overload applies BOTH position and normal matrices; passing
+            // only the position matrix transformed the normal wrongly whenever
+            // the camera rotated, which is exactly the "line shifts when I move
+            // the camera" bug.
+            consumer.vertex(matrices.peek(), px, py, pz)
+                    .color(GhostConfig.get().lineColor)
+                    .normal(px - prevX, py - prevY, pz - prevZ);
+            prevX = px;
+            prevY = py;
+            prevZ = pz;
         }
+        matrices.pop();
     }
 
     /**

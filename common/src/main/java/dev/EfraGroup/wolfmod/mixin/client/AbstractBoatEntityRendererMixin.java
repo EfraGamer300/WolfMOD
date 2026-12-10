@@ -34,7 +34,8 @@ public class AbstractBoatEntityRendererMixin {
     )
     private void wolfmod$renderGhostBoatTransparent(EntityModel<BoatEntityRenderState> model, MatrixStack matrices, VertexConsumer vertices, int light, int overlay, BoatEntityRenderState state) {
         if (GhostRenderStateAccessor.get(state).wolfmod$isGhost()) {
-            int color = GhostConfig.get().ghostOpacityAlpha() | 0x00FFFF00;
+            // BoatLabs parity: faithful texture, alpha only (no yellow tint).
+            int color = GhostConfig.get().ghostOpacityAlpha() | 0x00FFFFFF;
             model.render(matrices, vertices, light, overlay, color);
         } else {
             model.render(matrices, vertices, light, overlay);

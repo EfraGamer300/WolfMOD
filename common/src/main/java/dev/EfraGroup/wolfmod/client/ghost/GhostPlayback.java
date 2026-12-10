@@ -94,4 +94,39 @@ public final class GhostPlayback {
                 MathHelper.lerp(progress, data.pitches()[frameIndex], data.pitches()[frameIndex + 1])
         );
     }
+
+    /**
+     * Tick-snapped pose (BoatLabs parity): returns the frame at the current lap
+     * tick with NO sub-tick interpolation. The ghost entity is repositioned once
+     * per client tick and the game's own entity interpolation smooths between
+     * ticks. Sub-tick lerp here + the entity lerp = double interpolation, which
+     * is what produced the occasional ghost jitter.
+     */
+    public GhostPose samplePoseTick() {
+        if (!active) {
+            return null;
+        }
+        GhostData data = ghostData;
+        if (data == null || !Timer.isRunning()) {
+            return null;
+        }
+        int frameCount = data.frameCount();
+        if (frameCount == 0) {
+            return null;
+        }
+        float targetTick = Timer.getElapsedNanos() / 50_000_000.0f + playbackOffsetTicks;
+        while (frameIndex + 1 < frameCount && data.ticks()[frameIndex + 1] <= targetTick) {
+            frameIndex++;
+        }
+        if (frameIndex >= frameCount) {
+            frameIndex = frameCount - 1;
+        }
+        return new GhostPose(
+                data.xs()[frameIndex],
+                data.ys()[frameIndex],
+                data.zs()[frameIndex],
+                data.yaws()[frameIndex],
+                data.pitches()[frameIndex]
+        );
+    }
 }

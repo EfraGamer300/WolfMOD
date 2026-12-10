@@ -58,8 +58,8 @@ public final class GhostManagerClient {
      */
 private static volatile GhostLineRenderer.GhostLine currentLine;
 
-    /** Height above the recorded boat position. One block up so the trail stays readable
-     *  over ice, water and low terrain instead of being swallowed by it. */
+    /** Height above the recorded boat position for the PB ground line.
+     *  1 block up keeps the trail readable over ice/water/terrain. */
     private static final double LINE_HEIGHT_OFFSET = 1.0;
 
     public static void loadGhost(GhostDataPayload payload) {
@@ -192,6 +192,11 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
         PLAYBACK.start();
     }
 
+    /** Applies a (possibly auto-calibrated) offset to the live playback. */
+    public static void applyPlaybackOffset(int ticks) {
+        PLAYBACK.setPlaybackOffset(ticks);
+    }
+
     public static void stopPlayback() {
         PLAYBACK.stop();
         discardBoat();
@@ -247,7 +252,7 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
         if (client.world == null) {
             return null;
         }
-        return PLAYBACK.samplePose(0.0f);
+        return PLAYBACK.samplePoseTick();
     }
 
     /** Chamado no fim do client tick: posiciona o barco a partir do playback. */
@@ -255,7 +260,7 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
         if (!enabled || client.world == null) {
             return;
         }
-        GhostPose pose = PLAYBACK.samplePose(0.0f);
+        GhostPose pose = PLAYBACK.samplePoseTick();
         if (pose == null) {
             return;
         }
@@ -268,8 +273,18 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
             boatEntity.setSilent(true);
             client.world.addEntity(boatEntity);
         }
+        // BoatLabs-style: reposition the entity ONCE per tick and let the game
+        // de-interpolate between (setPosition + prev = old spot). Copying the
+        // pose into prevX/prevY/prevZ here made the renderer draw it snapped at
+        // the previous position every frame → visible teleporting. The lerp
+        // between ticks is the vanilla entity render interpolation.
         boatEntity.setPosition(pose.x(), pose.y(), pose.z());
         boatEntity.setYaw(pose.yaw());
+        boatEntity.setPitch(pose.pitch());
+        // BoatLabs: paddles animate because the rider is mounted and the boat
+        // ticks its own paddle animation. isPaddleMoving(true) on GhostBoat
+        // covers the "no real input" case; also drive the left/right phases so
+        // the oars actually sweep instead of freezing.
         boatEntity.setPaddlesMoving(true, true);
         tickRider(client, pose);
     }

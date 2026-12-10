@@ -55,7 +55,7 @@ public final class WolfCommands {
         registerFastestLap(dispatcher, builder, source);
         registerGhostToggle(dispatcher, builder, source);
         registerLineToggle(dispatcher, builder, source);
-        registerBoatLabsMod(dispatcher, builder, source);
+        registerWolfMod(dispatcher, builder, source);
         registerCarPhysics(dispatcher, builder, source);
     }
 
@@ -145,12 +145,12 @@ public final class WolfCommands {
                 }));
     }
 
-    private static <S> void registerBoatLabsMod(
+    private static <S> void registerWolfMod(
             CommandDispatcher<S> dispatcher,
             Builder<S> builder,
             Function<CommandContext<S>, Source<S>> source
     ) {
-        dispatcher.register(builder.literal("boatlabsmod")
+        dispatcher.register(builder.literal("wolfmod")
                 .requires(src -> ServerInfoManager.isOnWolfNetwork())
                 .then(builder.literal("toggle_line").executes(context -> {
                     GhostConfig cfg = GhostConfig.get();

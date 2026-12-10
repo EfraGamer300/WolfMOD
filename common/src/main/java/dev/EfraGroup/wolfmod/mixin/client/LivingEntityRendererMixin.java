@@ -38,7 +38,8 @@ public class LivingEntityRendererMixin<T extends LivingEntity, S extends LivingE
     private void wolfmod$renderGhostPlayerTransparent(EntityModel<S> model, MatrixStack matrices, VertexConsumer vertices, int light, int overlay, int color, S state) {
         if (state instanceof PlayerEntityRenderState playerState
                 && GhostRenderStateAccessor.get(playerState).wolfmod$isGhost()) {
-            int ghostColor = GhostConfig.get().ghostOpacityAlpha() | 0x00FFFF00;
+            // BoatLabs parity: faithful texture, alpha only (no yellow tint).
+            int ghostColor = GhostConfig.get().ghostOpacityAlpha() | 0x00FFFFFF;
             model.render(matrices, vertices, light, overlay, ghostColor);
         } else {
             model.render(matrices, vertices, light, overlay, color);

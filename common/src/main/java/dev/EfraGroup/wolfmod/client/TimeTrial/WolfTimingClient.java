@@ -89,6 +89,8 @@ public final class WolfTimingClient {
     private long nextPingAtNanos;
     private int pingRetries;
     private int pongDelayMillis = -1;
+    /** EWMA-smoothed auto ghost offset in ms (from RTT/2), 0 = not calibrated yet. */
+    private long ghostOffsetAutoMillis;
     private long localStartNanos;
     private String lastResultRunId;
     private Long lastResultDisplayMillis;
@@ -243,6 +245,23 @@ public final class WolfTimingClient {
     /** Current delta in millis (reference - local), or {@code null} when unknown. */
     public Long currentDeltaMillis() {
         return lastDeltaMillis;
+    }
+
+    /**
+     * Per-checkpoint deltas for the slide bar: for each checkpoint passed this
+     * lap, {@code referenceCp - localCp} (positive = ahead/green). Missing
+     * reference entries come back as null.
+     */
+    public java.util.List<Long> checkpointDeltas() {
+        java.util.List<Long> out = new java.util.ArrayList<>(localCheckpointMillis.size());
+        for (int i = 0; i < localCheckpointMillis.size(); i++) {
+            if (i < compareCheckpointMillis.size()) {
+                out.add(compareCheckpointMillis.get(i) - localCheckpointMillis.get(i));
+            } else {
+                out.add(null);
+            }
+        }
+        return out;
     }
 
     public int passedCheckpoints() {
@@ -596,6 +615,25 @@ public final class WolfTimingClient {
         }
         long delay = Math.max(0L, System.nanoTime() - pingSentAtNanos);
         pongDelayMillis = (int) Math.min(Integer.MAX_VALUE, delay / 1_000_000L);
+        // Auto-calibrate the ghost playback offset from the measured RTT: a
+        // report generated on the client lands on the server ~RTT/2 later, so
+        // the ghost (anchored to the client lap clock) is shifted by that
+        // half-RTT to line up with the server's view. EWMA-smoothed; the manual
+        // trim in the config still applies on top of the automatic part.
+        if (object.has("serverNanos")) {
+            long rttMillis = delay / 1_000_000L;
+            long autoOffsetMillis = Math.max(0L, rttMillis / 2L);
+            if (autoOffsetMillis > 0L) {
+                long smoothed = this.ghostOffsetAutoMillis == 0L
+                    ? autoOffsetMillis
+                    : Math.round(this.ghostOffsetAutoMillis * 0.75 + autoOffsetMillis * 0.25);
+                this.ghostOffsetAutoMillis = smoothed;
+                int autoTicks = (int) Math.round(smoothed / 50.0);
+                dev.EfraGroup.wolfmod.client.GhostConfig cfg = dev.EfraGroup.wolfmod.client.GhostConfig.get();
+                cfg.ghostPlaybackOffset = dev.EfraGroup.wolfmod.client.GhostConfig.clampOffset(autoTicks + cfg.ghostOffsetTrim);
+                GhostManagerClient.applyPlaybackOffset(cfg.ghostPlaybackOffset);
+            }
+        }
         pingSentAtNanos = 0L;
         pingRetries = 0;
         nextPingAtNanos = System.nanoTime() + PING_INTERVAL_NANOS;
@@ -605,10 +643,25 @@ public final class WolfTimingClient {
         if (protocol(object) != PROTOCOL_VERSION) {
             return;
         }
-        lastResultRunId = nonBlank(text(object, "runId"), runId);
+        String resultRunId = nonBlank(text(object, "runId"), runId);
+        // Ignore stale results from a previous attempt.
+        if (!resultRunId.equals(runId)) {
+            return;
+        }
+        lastResultRunId = resultRunId;
         long display = longValue(object, "displayMillis", longValue(object, "finalMillis", -1L));
+        boolean accepted = object.has("accepted") && object.get("accepted").getAsBoolean();
         if (display >= 0L) {
             lastResultDisplayMillis = display;
+        }
+        if (!accepted) {
+            // Server rejected the client proposal: adopt the server's official
+            // time as the lap reference and drop the ghost upload for this lap
+            // (the server only stores a lap whose time it validated).
+            GhostManagerClient.cancelRecording();
+            if (display > 0L) {
+                previousLapMillis = display;
+            }
         }
     }
 
@@ -714,7 +767,11 @@ public final class WolfTimingClient {
             if (startNanos <= 0L) {
                 return;
             }
-            localCheckpointMillis.add(Math.max(0L, atNanos - startNanos) / 1_000_000L);
+            long cpMillis = Math.max(0L, atNanos - startNanos) / 1_000_000L;
+            localCheckpointMillis.add(cpMillis);
+            // BoatLabs-style proposal: send the checkpoint with its server index
+            // so the server can validate it against its own observed crossing.
+            sendReport(role, startNanos, atNanos, cpMillis, crossing.region().id(), crossing.region().index(), crossing.fraction());
             updateDelta();
         } else if (role == TimingRegion.Role.END) {
             long startNanos = localStartNanos > 0L ? localStartNanos : Timer.getStartAtNanos();
@@ -727,7 +784,7 @@ public final class WolfTimingClient {
             if (compareLapMillis > 0L && displayMillis > 0L) {
                 lastDeltaMillis = compareLapMillis - displayMillis;
             }
-            sendReport(role, startNanos, atNanos, displayMillis, crossing.region().id());
+            sendReport(role, startNanos, atNanos, displayMillis, crossing.region().id(), crossing.region().index(), crossing.fraction());
             // Only a lap that actually beat the cached best is worth offering to the server.
             if (currentTrackId != null && displayMillis > 0L
                     && displayMillis < GhostManagerClient.cachedBestMillis(currentTrackId)) {
@@ -821,6 +878,10 @@ public final class WolfTimingClient {
     }
 
     private void sendReport(TimingRegion.Role role, long startNanos, long atNanos, long displayMillis, String regionId) {
+        sendReport(role, startNanos, atNanos, displayMillis, regionId, -1, -1.0);
+    }
+
+    private void sendReport(TimingRegion.Role role, long startNanos, long atNanos, long displayMillis, String regionId, int index, double fraction) {
         if (!canSend() || startNanos <= 0L || atNanos <= 0L) {
             return;
         }
@@ -833,6 +894,15 @@ public final class WolfTimingClient {
         report.addProperty("displayMillis", Math.max(0L, displayMillis));
         report.addProperty("regionId", regionId == null ? "" : regionId);
         report.addProperty("proposal", true);
+        if (index >= 0) {
+            report.addProperty("index", index);
+        }
+        // Sub-tick refinement (BoatLabs-style): fraction of the tick at which the
+        // crossing happened, from the swept detector's bisection. The server only
+        // honours it inside the window it observed for this crossing.
+        if (fraction >= 0.0) {
+            report.addProperty("tickDeltaMillis", Math.round(fraction * 50.0));
+        }
         if (send(REPORT, report)) {
             sequence++;
         }

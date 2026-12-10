@@ -16,8 +16,8 @@ import net.minecraft.client.MinecraftClient;
  */
 public final class GhostConfig {
 
-    /** Default ARGB, matching the translucent purple used by the ghost boat. */
-    private static final int DEFAULT_LINE_COLOR = 0xFFB07CE8;
+    /** Default ARGB for the PB line: yellow. */
+    private static final int DEFAULT_LINE_COLOR = 0xFFFFFF00;
 
     private static final Path CONFIG_PATH =
             Path.of("config", "wolfmod", "ghost.json");
@@ -53,6 +53,9 @@ public final class GhostConfig {
 
     /** Offset in ticks applied to ghost playback. */
     public int ghostPlaybackOffset = 0;
+
+    /** Manual trim (ticks) applied ON TOP of the auto-calibrated offset. */
+    public int ghostOffsetTrim = 0;
 
     /** Render the personal best ghost player. */
     public boolean renderPersonalBestGhost = true;
@@ -123,8 +126,11 @@ public final class GhostConfig {
         if (this.timeTrialTimerBackgroundOpacity < 0.0f || this.timeTrialTimerBackgroundOpacity > 1.0f) {
             this.timeTrialTimerBackgroundOpacity = 0.7f;
         }
-        if (this.ghostPlaybackOffset < 0) {
-            this.ghostPlaybackOffset = 0;
+        if (this.ghostPlaybackOffset < -400 || this.ghostPlaybackOffset > 400) {
+            this.ghostPlaybackOffset = clampOffset(this.ghostPlaybackOffset);
+        }
+        if (this.ghostOffsetTrim < -400 || this.ghostOffsetTrim > 400) {
+            this.ghostOffsetTrim = clampOffset(this.ghostOffsetTrim);
         }
         if (this.ghostOpacity < 0.0f || this.ghostOpacity > 1.0f) {
             this.ghostOpacity = 0.5f;
@@ -134,6 +140,11 @@ public final class GhostConfig {
     /** Alpha channel (0x00–0xFF) for the ghost, derived from {@link #ghostOpacity}. */
     public int ghostOpacityAlpha() {
         return (int) (this.ghostOpacity * 255.0f) << 24;
+    }
+
+    /** Clamps a ghost offset in ticks to a sane range (auto calibration safety). */
+    public static int clampOffset(int ticks) {
+        return Math.max(-400, Math.min(400, ticks));
     }
 
     private static Path configPath() {

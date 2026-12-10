@@ -12,8 +12,6 @@ import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 
 public final class GhostBoat extends BoatEntity {
-    private static final float PADDLE_SPEED = 0.3926991f;
-
     private final GhostBoatType boatType;
 
     public GhostBoat(World world) {
@@ -38,9 +36,15 @@ public final class GhostBoat extends BoatEntity {
 
     @Override
     public float lerpPaddlePhase(int paddle, float tickProgress) {
-        // BoatLabs: animacao continua baseada no tempo do mundo.
-        float basePhase = (getWorld().getTime() + tickProgress) * PADDLE_SPEED;
-        return paddle == 0 ? basePhase : basePhase + 0.8f;
+        // Vanilla AbstractBoatEntity.lerpPaddlePhase interpolates the
+        // paddlePhases[] fields that its own tick() advanced from the tracked
+        // LEFT/RIGHT_PADDLE_MOVING flags. We mark a ghost via
+        // setPaddlesMoving(true,true) every tick, so the vanilla phase is
+        // already correct — delegating to super (instead of a world-time
+        // formula) is what BoatLabs effectively gets. The previous
+        // world-time override made both oars sweep in lockstep at a fixed
+        // rate regardless of speed ("slides forward without rowing").
+        return super.lerpPaddlePhase(paddle, tickProgress);
     }
 
     @Override
@@ -63,6 +67,21 @@ public final class GhostBoat extends BoatEntity {
         return false;
     }
 
+    /**
+     * BoatLabs parity: the boat's OWN tick drives the paddle animation from the
+     * tracked LEFT/RIGHT_PADDLE_MOVING flags (setPaddlesMoving). Because we
+     * force the position externally and never give the rider real input, the
+     * vanilla tick sees a stationary boat and would idle the paddles — so we
+     * re-assert "rowing" here every tick, letting updatePaddles() sweep them.
+     */
+    @Override
+    public void tick() {
+        super.tick();
+        if (!getPassengerList().isEmpty()) {
+            setPaddlesMoving(true, true);
+        }
+    }
+
     public void syncPassenger(Entity passenger) {
         EntityDimensions dimensions = passenger.getDimensions(passenger.getPose());
         Vec3d attachment = getPassengerAttachmentPos(passenger, dimensions, 1.0f);
@@ -70,17 +89,12 @@ public final class GhostBoat extends BoatEntity {
         double passengerY = getY() + attachment.y;
         double passengerZ = getZ() + attachment.z;
 
+        // BoatLabs parity: plain setPosition only. Copying into prev/lastRender
+        // here froze the render interpolation at the same spot every frame,
+        // which is what made the rider teleport between points.
         passenger.setPosition(passengerX, passengerY, passengerZ);
-        passenger.prevX = passengerX;
-        passenger.prevY = passengerY;
-        passenger.prevZ = passengerZ;
-        passenger.lastRenderX = passengerX;
-        passenger.lastRenderY = passengerY;
-        passenger.lastRenderZ = passengerZ;
         passenger.setBodyYaw(getYaw());
         passenger.setHeadYaw(getYaw());
         passenger.setYaw(MathHelper.wrapDegrees(getYaw()));
-        passenger.prevYaw = passenger.getYaw();
-        passenger.prevPitch = passenger.getPitch();
     }
 }
