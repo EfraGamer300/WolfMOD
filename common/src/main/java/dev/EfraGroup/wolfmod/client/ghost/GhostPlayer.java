@@ -17,6 +17,8 @@ import net.minecraft.util.Hand;
 public final class GhostPlayer extends OtherClientPlayerEntity {
     public GhostPlayer(ClientWorld world) {
         super(world, createProfile());
+        // Purely visual: skip block collision entirely (matches GhostBoat).
+        this.noClip = true;
     }
 
     @Override
@@ -27,6 +29,18 @@ public final class GhostPlayer extends OtherClientPlayerEntity {
     /** O piloto fantasma tambem nao colide com o jogador nem com o barco dele. */
     @Override
     public boolean collidesWith(Entity entity) {
+        return false;
+    }
+
+    @Override
+    public boolean isPushable() {
+        return false;
+    }
+
+    /** Vanilla entity-collision pass asks isCollidable() — must be false so
+     *  the local player walks straight through the ghost rider. */
+    @Override
+    public boolean isCollidable() {
         return false;
     }
 

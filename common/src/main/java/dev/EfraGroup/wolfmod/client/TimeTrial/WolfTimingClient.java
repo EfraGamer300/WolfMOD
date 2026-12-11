@@ -786,9 +786,21 @@ public final class WolfTimingClient {
             }
             sendReport(role, startNanos, atNanos, displayMillis, crossing.region().id(), crossing.region().index(), crossing.fraction());
             // Only a lap that actually beat the cached best is worth offering to the server.
-            if (currentTrackId != null && displayMillis > 0L
-                    && displayMillis < GhostManagerClient.cachedBestMillis(currentTrackId)) {
+            // Promote it locally FIRST so the very next lap (looped circuit) already
+            // chases the new ghost/line instead of waiting for a track re-entry.
+            // NOTE: cachedBestMillis returns 0 when there is NO best yet (first lap
+            // on the track) — "displayMillis < 0" would then be false and the first
+            // lap would never promote/upload. Treat 0 as "no best": always promote.
+            long cachedBest = GhostManagerClient.cachedBestMillis(currentTrackId);
+            boolean beatBest = currentTrackId != null && displayMillis > 0L
+                    && (cachedBest <= 0L || displayMillis < cachedBest);
+            if (beatBest) {
+                GhostManagerClient.promoteLocalLap(
+                    currentTrackId, displayMillis, GhostManagerClient.peekPendingUpload());
                 uploadRecordedLap();
+                // Re-anchor playback for the new lap if this is a looped circuit:
+                // promoteLocalLap -> apply() already restarted playback, and the
+                // circular block below restarts it again at the crossing — harmless.
             } else {
                 GhostManagerClient.cancelRecording();
             }

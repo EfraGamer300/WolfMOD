@@ -22,6 +22,9 @@ public final class GhostBoat extends BoatEntity {
     public GhostBoat(World world, GhostBoatType boatType) {
         super(boatType.entityType, world, () -> boatType.item.asItem());
         this.boatType = boatType == null ? GhostBoatType.OAK : boatType;
+        // Ghost is purely visual: ignore blocks too (noClip skips the whole
+        // collision adjustment, so it never snags on terrain it replays over).
+        this.noClip = true;
     }
 
     public GhostBoatType getBoatType() {
@@ -64,6 +67,13 @@ public final class GhostBoat extends BoatEntity {
 
     @Override
     public boolean collidesWith(Entity entity) {
+        return false;
+    }
+
+    /** Full no-collision: the player also passes through the ghost (the
+     *  vanilla entity-collision pass asks isCollidable(), not collidesWith()). */
+    @Override
+    public boolean isCollidable() {
         return false;
     }
 

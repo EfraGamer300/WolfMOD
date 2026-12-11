@@ -133,6 +133,15 @@ public final class WolfClient {
         GhostLineRenderer.render(matrices, consumers, camera);
     }
 
+    private static final java.util.Set<String> DEBUG_ONCE = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+
+    /** Logs a message once per key (diagnostics that must not spam the log). */
+    public static void logDebugOnce(String key, String message) {
+        if (DEBUG_ONCE.add(key)) {
+            System.out.println(message);
+        }
+    }
+
     public static void startRadioRecording() {
         RadioManager.startRecording();
     }

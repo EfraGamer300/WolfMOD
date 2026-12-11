@@ -96,6 +96,43 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
     }
 
     /**
+     * Promotes the just-driven lap to the live PB (ghost + line + best time)
+     * immediately when it beats the cached best, so the NEXT lap in a loop
+     * already chases the new ghost. Previously the new lap only became the
+     * ghost after leaving and re-entering the track (server reload / cache).
+     * Called from WolfTimingClient when a lap beats the cached best; the
+     * frames are the same list that gets uploaded to the server.
+     */
+    public static void promoteLocalLap(String trackId, long lapMillis, java.util.List<LocalFrame> frames) {
+        if (trackId == null || frames == null || frames.size() < 2 || lapMillis <= 0L) {
+            return;
+        }
+        int n = frames.size();
+        int[] ticks = new int[n];
+        float[] xs = new float[n];
+        float[] ys = new float[n];
+        float[] zs = new float[n];
+        float[] yaws = new float[n];
+        float[] pitches = new float[n];
+        for (int i = 0; i < n; i++) {
+            LocalFrame f = frames.get(i);
+            ticks[i] = f.tick();
+            xs[i] = f.x();
+            ys[i] = f.y();
+            zs[i] = f.z();
+            yaws[i] = f.yaw();
+            pitches[i] = 0.0f;
+        }
+        GhostData data = new GhostData(trackId, lapMillis, 2, n, ticks, xs, ys, zs, yaws, pitches);
+        // Only replace the live PB if this lap is genuinely better (or same track fresh).
+        Long prev = LOCAL_BEST_MILLIS.get(trackId);
+        if (prev != null && prev > 0L && lapMillis >= prev && trackId.equals(currentTrackId)) {
+            return;
+        }
+        apply(data);
+    }
+
+    /**
      * Replays the locally cached lap for {@code trackId} without contacting the server.
      * Returns false when nothing is cached, so the caller can wait for the server copy.
      */
@@ -164,6 +201,13 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
         pendingUpload.clear();
     }
 
+    /** Snapshot of the in-progress recording WITHOUT consuming it (for local PB promotion). */
+    public static java.util.List<LocalFrame> peekPendingUpload() {
+        synchronized (pendingUpload) {
+            return new ArrayList<>(pendingUpload);
+        }
+    }
+
     /**
      * The frames captured since {@link #beginRecording}, thinned evenly to
      * {@link #MAX_FRAMES} while keeping the first and last. Returns an empty list when
@@ -217,6 +261,12 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
             PLAYBACK.stop();
             discardBoat();
             discardRider();
+        } else {
+            // Re-enabling must actually restart playback, otherwise the ghost
+            // (and, via the line being tied to playback, the PB line) stays
+            // dead until the next track load — the "toggle off/on and nothing
+            // shows" bug.
+            startPlayback();
         }
         return enabled;
     }
@@ -260,7 +310,27 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
         if (!enabled || client.world == null) {
             return;
         }
-        GhostPose pose = PLAYBACK.samplePoseTick();
+        // [DEBUG] reason for no pose — remove after diagnosing missing ghost.
+        if (!PLAYBACK.hasData()) {
+            dev.EfraGroup.wolfmod.client.WolfClient.logDebugOnce("ghost-nodata", "[WolfMod][Ghost] sem dados (hasData=false) track=" + currentTrackId + " enabled=" + enabled);
+        } else if (!PLAYBACK.isActive()) {
+            dev.EfraGroup.wolfmod.client.WolfClient.logDebugOnce("ghost-inactive", "[WolfMod][Ghost] playback inativo finished=" + PLAYBACK.isFinished());
+        }
+        // Interpolate between recorded frames with the render tickDelta
+        // (samplePose): frames are 2 ticks apart, so this is what actually
+        // smooths the motion. The entity interpolation alone can't go between
+        // frames that only arrive every 2 ticks — hence the "laggy" steps.
+        // We still setPos once per tick (for physics/paddles), but the pose
+        // itself is sub-tick lerped. prev/lastRender are NOT touched, so there
+        // is exactly ONE interpolation (this one), not two.
+        // If playback ran to the end of the lap (samplePose sets active=false
+        // at the last frame), restart it from frame 0 so the ghost loops with
+        // the live run instead of vanishing until the next lap start.
+        if (!PLAYBACK.isActive() && PLAYBACK.hasData() && PLAYBACK.isFinished()) {
+            PLAYBACK.start();
+        }
+        GhostPose interp = PLAYBACK.samplePose(client.getRenderTickCounter().getTickDelta(false));
+        GhostPose pose = interp != null ? interp : PLAYBACK.samplePoseTick();
         if (pose == null) {
             return;
         }
@@ -278,6 +348,14 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
         // pose into prevX/prevY/prevZ here made the renderer draw it snapped at
         // the previous position every frame → visible teleporting. The lerp
         // between ticks is the vanilla entity render interpolation.
+        // NOTE: setPosition() ALONE leaves prevX/prevY/prevZ untouched, so the
+        // render interpolation runs from the PREVIOUS pose to this one — but our
+        // frames are sampled every RECORD_INTERVAL_TICKS (2 ticks), so the boat
+        // only advances every other tick and the interpolation between those
+        // jumps is what reads as "choppy/laggy". The tick advance itself is
+        // correct (BoatLabs records every tick, millisSinceLastTick=50); to
+        // match that smoothness we ALSO set the velocity from the frame delta
+        // so the entity's own motion carries it between frames.
         boatEntity.setPosition(pose.x(), pose.y(), pose.z());
         boatEntity.setYaw(pose.yaw());
         boatEntity.setPitch(pose.pitch());

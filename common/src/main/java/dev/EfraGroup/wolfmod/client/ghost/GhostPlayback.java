@@ -23,6 +23,13 @@ public final class GhostPlayback {
         this.active = ghostData != null && ghostData.frameCount() > 0;
     }
 
+    /** True when playback has reached the end of the lap. Restarting is the
+     *  caller's job (WolfTimingClient.startPlayback on the next lap start). */
+    public boolean isFinished() {
+        GhostData data = ghostData;
+        return !active && data != null && data.frameCount() > 0 && frameIndex >= data.frameCount() - 1;
+    }
+
     public void stop() {
         this.active = false;
         this.frameIndex = 0;

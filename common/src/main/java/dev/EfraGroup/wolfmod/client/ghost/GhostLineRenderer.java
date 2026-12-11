@@ -50,18 +50,22 @@ public final class GhostLineRenderer {
         if (consumer == null) {
             return;
         }
-        matrices.push();
-        matrices.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z);
-
+        // NOTE: do NOT push/translate here. WorldRenderEvents.AFTER_ENTITIES
+        // already hands us a matrix stack translated to camera-space (the
+        // "camera-relative" transform at line -cameraPos). Translating again
+        // double-applies the offset and the line swims whenever the camera
+        // moves. BoatLabs pushes/translates because it renders from a raw
+        // context; inside AFTER_ENTITIES the stack is pre-translated, so we
+        // emit vertices in camera-relative space via the peek Entry only.
         float prevX = 0.0f, prevY = 0.0f, prevZ = 0.0f;
         for (int i = 0; i < line.pointCount(); i++) {
             Vec3d point = line.pointAt(i);
             if (point == null) {
                 continue;
             }
-            float px = (float) point.x;
-            float py = (float) point.y;
-            float pz = (float) point.z;
+            float px = (float) (point.x - cameraPos.x);
+            float py = (float) (point.y - cameraPos.y);
+            float pz = (float) (point.z - cameraPos.z);
             // .vertex(MatrixStack.Entry, ...) — NOT getPositionMatrix(). The
             // Entry overload applies BOTH position and normal matrices; passing
             // only the position matrix transformed the normal wrongly whenever
@@ -74,7 +78,6 @@ public final class GhostLineRenderer {
             prevY = py;
             prevZ = pz;
         }
-        matrices.pop();
     }
 
     /**
