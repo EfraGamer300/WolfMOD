@@ -39,12 +39,21 @@ import org.lwjgl.glfw.GLFW;
 public final class WolfmodNeoForgeClient {
     private static KeyBinding radioKeyBinding;
     private static KeyBinding configKeyBinding;
+    private static KeyBinding toggleLineKeyBinding;
+    private static KeyBinding toggleGhostKeyBinding;
+    private static KeyBinding honkKeyBinding;
+    private static KeyBinding configScreenKeyBinding;
 
     private WolfmodNeoForgeClient() {
     }
 
     public static void init(IEventBus modBus) {
         WolfClient.bootstrap();
+        // /wolfmod config (common) opens the YACL screen through this hook.
+        WolfClient.setConfigScreenOpener(() -> {
+            MinecraftClient client = MinecraftClient.getInstance();
+            client.execute(() -> client.setScreen(WolfConfigScreen.create(client.currentScreen)));
+        });
         installBridges();
 
         modBus.addListener(WolfmodNeoForgeClient::registerKeyMappings);
@@ -110,8 +119,38 @@ public final class WolfmodNeoForgeClient {
                 GLFW.GLFW_KEY_KP_DECIMAL,
                 "category.wolfnmod.radio"
         );
+        // Fabric parity: toggle line/ghost (unbound, rebindable), honk (H),
+        // F9 opens the main config screen.
+        toggleLineKeyBinding = new KeyBinding(
+                "key.wolfnmod.toggle_line",
+                InputUtil.Type.KEYSYM,
+                GLFW.GLFW_KEY_UNKNOWN,
+                "category.wolfnmod.ghost"
+        );
+        toggleGhostKeyBinding = new KeyBinding(
+                "key.wolfnmod.toggle_ghost",
+                InputUtil.Type.KEYSYM,
+                GLFW.GLFW_KEY_UNKNOWN,
+                "category.wolfnmod.ghost"
+        );
+        honkKeyBinding = new KeyBinding(
+                "key.wolfnmod.honk",
+                InputUtil.Type.KEYSYM,
+                GLFW.GLFW_KEY_H,
+                "category.wolfnmod.honk"
+        );
+        configScreenKeyBinding = new KeyBinding(
+                "key.wolfnmod.open_config",
+                InputUtil.Type.KEYSYM,
+                GLFW.GLFW_KEY_F9,
+                "category.wolfnmod.radio"
+        );
         event.register(radioKeyBinding);
         event.register(configKeyBinding);
+        event.register(toggleLineKeyBinding);
+        event.register(toggleGhostKeyBinding);
+        event.register(honkKeyBinding);
+        event.register(configScreenKeyBinding);
     }
 
     private static void registerGuiLayers(RegisterGuiLayersEvent event) {
@@ -122,11 +161,34 @@ public final class WolfmodNeoForgeClient {
     }
 
     private static void onClientTick(ClientTickEvent.Post event) {
+        MinecraftClient client = MinecraftClient.getInstance();
         if (radioKeyBinding != null && radioKeyBinding.consumeClick()) {
             WolfClient.startRadioRecording();
         }
         if (configKeyBinding != null && configKeyBinding.consumeClick()) {
-            MinecraftClient.getInstance().setScreen(new RadioConfigScreen());
+            client.setScreen(new RadioConfigScreen());
+        }
+        if (toggleLineKeyBinding != null && toggleLineKeyBinding.consumeClick()) {
+            boolean visible = dev.EfraGroup.wolfmod.client.ghost.GhostManagerClient.toggleLine();
+            if (client.player != null) {
+                client.player.sendMessage(Text.literal(visible
+                        ? "[WolfMod] Linha de personal best ativada."
+                        : "[WolfMod] Linha de personal best desativada."), false);
+            }
+        }
+        if (toggleGhostKeyBinding != null && toggleGhostKeyBinding.consumeClick()) {
+            boolean enabled = dev.EfraGroup.wolfmod.client.ghost.GhostManagerClient.toggleEnabled();
+            if (client.player != null) {
+                client.player.sendMessage(Text.literal(enabled
+                        ? "[WolfMod] Ghost ativado."
+                        : "[WolfMod] Ghost desativado."), false);
+            }
+        }
+        if (honkKeyBinding != null && honkKeyBinding.consumeClick()) {
+            dev.EfraGroup.wolfmod.client.HonkManager.tryHonk();
+        }
+        if (configScreenKeyBinding != null && configScreenKeyBinding.consumeClick()) {
+            client.setScreen(WolfConfigScreen.create(client.currentScreen));
         }
         WolfClient.endTick();
     }

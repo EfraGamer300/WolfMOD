@@ -26,6 +26,11 @@ public class WolfmodNeoForge {
         Wolfmod.onInitialize();
         modBus.addListener(WolfmodNeoForge::registerPayloads);
 
+        // "Config" button in the NeoForge mods menu (ModMenu parity).
+        container.registerExtensionPoint(
+                net.neoforged.neoforge.client.AbstractConfigScreenFactory.class,
+                (mc, parent) -> WolfConfigScreen.create(parent));
+
         if (FMLEnvironment.dist == Dist.CLIENT) {
             WolfmodNeoForgeClient.init(modBus);
         }

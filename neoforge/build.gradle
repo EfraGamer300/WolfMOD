@@ -39,6 +39,10 @@ dependencies {
 
     implementation "com.alphacephei:vosk:${rootProject.vosk_version}"
 
+    // Tela de configuracao (YACL neoforge, Mojmap): compileOnly, igual ao
+    // fabric. Em runtime o jogador instala o YACL original.
+    compileOnly files(rootProject.file('libs/yet-another-config-lib-3.6.2-neoforge.jar'))
+
     common(project(path: ':common', configuration: 'namedElements')) { transitive false }
     shadowBundle project(path: ':common', configuration: 'transformProductionNeoForge')
 }
