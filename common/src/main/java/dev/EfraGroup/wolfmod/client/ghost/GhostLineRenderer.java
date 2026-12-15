@@ -58,6 +58,7 @@ public final class GhostLineRenderer {
         // context; inside AFTER_ENTITIES the stack is pre-translated, so we
         // emit vertices in camera-relative space via the peek Entry only.
         float prevX = 0.0f, prevY = 0.0f, prevZ = 0.0f;
+        boolean first = true;
         for (int i = 0; i < line.pointCount(); i++) {
             Vec3d point = line.pointAt(i);
             if (point == null) {
@@ -66,6 +67,15 @@ public final class GhostLineRenderer {
             float px = (float) (point.x - cameraPos.x);
             float py = (float) (point.y - cameraPos.y);
             float pz = (float) (point.z - cameraPos.z);
+            if (first) {
+                // Seed prev with the first point so vertex 0's normal is the
+                // first segment direction, not the camera-relative position
+                // (a garbage normal of magnitude up to thousands).
+                prevX = px;
+                prevY = py;
+                prevZ = pz;
+                first = false;
+            }
             // .vertex(MatrixStack.Entry, ...) — NOT getPositionMatrix(). The
             // Entry overload applies BOTH position and normal matrices; passing
             // only the position matrix transformed the normal wrongly whenever

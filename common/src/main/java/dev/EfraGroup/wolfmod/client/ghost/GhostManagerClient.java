@@ -62,6 +62,10 @@ public final class GhostManagerClient {
     /** Hard cap on nodes kept per lap before the final downsample (BoatLabs MAX_CAPACITY analogue). */
     private static final int MAX_RECORDING_NODES = 20000;
     private static volatile long lastNodeNanos;
+    /** Lap-clock timestamp of the first node (diagnostics; deltas are what matter). */
+    private static volatile long recordingStartNanos;
+    /** Sub-ms remainder carried into the next node's delta (anti-drift). */
+    private static volatile long nodeCarryNanos;
     private static final List<RecordingNode> recordingNodes = Collections.synchronizedList(new ArrayList<>());
 
 /**
@@ -181,8 +185,13 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
         return currentLine;
     }
 
-    /** Whether the ground trail is enabled in the config. */
+    /**
+     * Whether the ground trail is shown: config flags AND the ghost toggle.
+     * Used to be config-only, so /wolfmod toggle_ghost off discarded the
+     * boat/rider but the line kept drawing forever.
+     */
     public static boolean isLineVisible() {
+        if (!enabled) return false;
         GhostConfig config = GhostConfig.get();
         return config.renderLine && config.renderPersonalBestLine;
     }
@@ -201,21 +210,42 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
         pendingUploadTrackId = trackId;
         pendingUpload.clear();
         recordingNodes.clear();
-        lastNodeNanos = System.nanoTime();
+        lastNodeNanos = 0L;
+        recordingStartNanos = 0L;
+        nodeCarryNanos = 0L;
     }
 
     /**
      * Appends one node of the in-progress lap, BoatLabs-style: the pose plus the
      * real elapsed milliseconds since the previous node. Called every client
      * tick while the timer runs; bounded by {@link #MAX_RECORDING_NODES}.
+     *
+     * <p>The delta is taken from the pause-aware lap clock
+     * ({@code Timer.getElapsedNanos()}) rather than wall-clock nanoTime, and
+     * carried with sub-ms precision: the per-node value stays an integer ms
+     * for the RecordingNode shape, but the fractional remainder is kept in
+     * {@code nodeCarryNanos} and folded into the NEXT node so the cumulative
+     * stamp can't drift (the old floor-per-node lost up to ~1s per 60s lap),
+     * and pausing mid-lap no longer injects the pause duration into the
+     * recording (the old wall delta did).
      */
     public static void recordNode(float x, float y, float z, float yaw) {
         if (pendingUploadTrackId == null) return;
         if (recordingNodes.size() >= MAX_RECORDING_NODES) return;
-        long now = System.nanoTime();
-        int millis = recordingNodes.isEmpty() ? 0 : (int) Math.max(0L, (now - lastNodeNanos) / 1_000_000L);
+        long now = dev.EfraGroup.wolfmod.client.TimeTrial.Timer.getElapsedNanos();
+        if (recordingNodes.isEmpty()) {
+            recordingStartNanos = now;
+            nodeCarryNanos = 0L;
+            lastNodeNanos = now;
+            recordingNodes.add(new RecordingNode(x, y, z, yaw, 0));
+            return;
+        }
+        long elapsed = now - lastNodeNanos + nodeCarryNanos;
+        if (elapsed < 0L) elapsed = 0L;
+        long millis = elapsed / 1_000_000L;
+        nodeCarryNanos = elapsed - millis * 1_000_000L;
         lastNodeNanos = now;
-        recordingNodes.add(new RecordingNode(x, y, z, yaw, millis));
+        recordingNodes.add(new RecordingNode(x, y, z, yaw, (int) millis));
     }
 
     /** Appends one frame of the in-progress lap, keeping the list bounded. */
@@ -232,13 +262,26 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
         recordingNodes.clear();
     }
 
-    /** Snapshot of the in-progress recording WITHOUT consuming it (for local PB promotion). */
+    /**
+     * Snapshot of the in-progress recording WITHOUT consuming it (for local
+     * PB promotion). Downsampled to {@link #MAX_FRAMES} like finishRecording —
+     * promoting the raw node list (up to 20000 frames) bypassed the cap and
+     * wrote a multi-MB JSON on the client thread at lap end.
+     */
     public static java.util.List<LocalFrame> peekPendingUpload() {
         java.util.List<LocalFrame> fromNodes = nodesToFrames();
-        if (!fromNodes.isEmpty()) return fromNodes;
-        synchronized (pendingUpload) {
-            return new ArrayList<>(pendingUpload);
+        java.util.List<LocalFrame> frames;
+        if (!fromNodes.isEmpty()) {
+            frames = fromNodes;
+        } else {
+            synchronized (pendingUpload) {
+                frames = new ArrayList<>(pendingUpload);
+            }
         }
+        if (frames.size() > MAX_FRAMES) {
+            frames = downsample(frames, MAX_FRAMES);
+        }
+        return frames;
     }
 
     /**
@@ -290,7 +333,9 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
 
     public static void startPlayback() {
         if (!enabled) return;
-        PLAYBACK.setPlaybackOffset(GhostConfig.get().ghostPlaybackOffset);
+        // Effective offset = auto (persisted) + manual + trim. Reading only
+        // the manual field here made YACL edits apply only after a pong.
+        PLAYBACK.setPlaybackOffset(GhostConfig.get().effectivePlaybackOffsetTicks(0));
         PLAYBACK.start();
     }
 
@@ -381,15 +426,25 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
         // We still setPos once per tick (for physics/paddles), but the pose
         // itself is sub-tick lerped. prev/lastRender are NOT touched, so there
         // is exactly ONE interpolation (this one), not two.
-        // If playback ran to the end of the lap (samplePose sets active=false
-        // at the last frame), restart it from frame 0 so the ghost loops with
-        // the live run instead of vanishing until the next lap start.
-        if (!PLAYBACK.isActive() && PLAYBACK.hasData() && PLAYBACK.isFinished()) {
-            PLAYBACK.start();
-        }
+        // NOTE: no mid-lap loop restart. When the PB is faster than the live
+        // run, samplePose deactivates at the last frame; restarting here
+        // teleported the ghost back to the start line and drove a second,
+        // concurrent lap past the player. The next START crossing restarts
+        // playback via startPlayback().
         GhostPose interp = PLAYBACK.samplePose(client.getRenderTickCounter().getTickDelta(false));
         GhostPose pose = interp != null ? interp : PLAYBACK.samplePoseTick();
         if (pose == null) {
+            // Timer stopped/idle (lap finished or aborted): hide instead of
+            // leaving the boat+rider frozen at the last pose indefinitely
+            // (they used to sit parked at the finish line until the next lap).
+            discardBoat();
+            discardRider();
+            return;
+        }
+        if (!GhostConfig.get().renderPersonalBestGhost) {
+            // "Mostrar ghost" off hides the WHOLE ghost, not just the rider.
+            discardBoat();
+            discardRider();
             return;
         }
         if (boatEntity == null || boatWorld != client.world) {

@@ -631,8 +631,12 @@ public final class WolfTimingClient {
                 this.ghostOffsetAutoMillis = smoothed;
                 int autoTicks = (int) Math.round(smoothed / 50.0);
                 dev.EfraGroup.wolfmod.client.GhostConfig cfg = dev.EfraGroup.wolfmod.client.GhostConfig.get();
-                cfg.ghostPlaybackOffset = dev.EfraGroup.wolfmod.client.GhostConfig.clampOffset(autoTicks + cfg.ghostOffsetTrim);
-                GhostManagerClient.applyPlaybackOffset(cfg.ghostPlaybackOffset);
+                // Persist ONLY the auto part. The manual offset (ghostPlaybackOffset)
+                // and trim are the user's and must never be overwritten here;
+                // the effective offset is auto + manual + trim.
+                cfg.ghostAutoOffsetTicks = dev.EfraGroup.wolfmod.client.GhostConfig.clampOffset(autoTicks);
+                cfg.save();
+                GhostManagerClient.applyPlaybackOffset(cfg.effectivePlaybackOffsetTicks(autoTicks));
             }
         }
         pingSentAtNanos = 0L;

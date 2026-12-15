@@ -82,7 +82,17 @@ public final class LocalGhostStore {
                 return null;
             }
             GhostData data = entry.data;
-            if (data.frameCount() < 2 || data.xs() == null || data.ticks() == null) {
+            // Validate ALL arrays and their lengths: playback indexes every
+            // array by frameIndex without null checks, so a truncated or
+            // hand-edited cache must degrade to "no ghost", not crash the
+            // client tick with an NPE/AIOOBE.
+            int fc = data.frameCount();
+            if (fc < 2
+                    || data.ticks() == null || data.xs() == null || data.ys() == null
+                    || data.zs() == null || data.yaws() == null || data.pitches() == null
+                    || data.ticks().length < fc || data.xs().length < fc
+                    || data.ys().length < fc || data.zs().length < fc
+                    || data.yaws().length < fc || data.pitches().length < fc) {
                 return null;
             }
             return data;

@@ -51,8 +51,16 @@ public final class GhostConfig {
     /** Opacity of the timer HUD background (0.0–1.0). */
     public float timeTrialTimerBackgroundOpacity = 0.7f;
 
-    /** Offset in ticks applied to ghost playback. */
+    /**
+     * Manual offset in ticks (user-set in YACL). NEVER overwritten by the
+     * auto-calibration: the effective playback offset is
+     * {@code autoOffsetTicks + ghostPlaybackOffset}, computed by
+     * {@link #effectivePlaybackOffsetTicks(int)}.
+     */
     public int ghostPlaybackOffset = 0;
+
+    /** Auto-calibrated offset in ticks (EWMA of RTT/2), persisted for reuse. */
+    public int ghostAutoOffsetTicks = 0;
 
     /** Manual trim (ticks) applied ON TOP of the auto-calibrated offset. */
     public int ghostOffsetTrim = 0;
@@ -145,6 +153,17 @@ public final class GhostConfig {
     /** Clamps a ghost offset in ticks to a sane range (auto calibration safety). */
     public static int clampOffset(int ticks) {
         return Math.max(-400, Math.min(400, ticks));
+    }
+
+    /**
+     * Effective playback offset: manual (YACL) + trim on top of the
+     * auto-calibrated part. The auto part is passed in because the live
+     * EWMA lives in WolfTimingClient; {@code autoTicks <= 0} falls back to
+     * the persisted {@link #ghostAutoOffsetTicks}.
+     */
+    public int effectivePlaybackOffsetTicks(int autoTicks) {
+        int auto = autoTicks > 0 ? autoTicks : this.ghostAutoOffsetTicks;
+        return clampOffset(auto + this.ghostPlaybackOffset + this.ghostOffsetTrim);
     }
 
     private static Path configPath() {

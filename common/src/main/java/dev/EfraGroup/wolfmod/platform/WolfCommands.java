@@ -80,8 +80,10 @@ public final class WolfCommands {
                     return 1;
                 }))
                 .then(builder.literal("config").executes(context -> {
-                    Timer.stop();
-                    source.apply(context).feedback(Text.literal("§6[WolfMod] §cTimer parado localmente."));
+                    // Opens the mod config screen (was copy-pasted from /stop).
+                    if (!WolfClient.openConfigScreen()) {
+                        source.apply(context).feedback(Text.literal("§6[WolfMod] §fUse F9 ou o Mod Menu para abrir as configs."));
+                    }
                     return 1;
                 }))
                 .then(builder.literal("reset").executes(context -> {

@@ -74,8 +74,14 @@ public final class GhostPlayback {
             return null;
         }
 
+        // Reseek both ways: if the target moved BACKWARD (offset decreased
+        // mid-lap, manual timer restart, clock reset), walking only forward
+        // froze the ghost at a future pose for minutes.
         while (frameIndex + 1 < frameCount && data.ticks()[frameIndex + 1] <= targetTick) {
             frameIndex++;
+        }
+        while (frameIndex > 0 && data.ticks()[frameIndex] > targetTick) {
+            frameIndex--;
         }
 
         if (frameIndex >= frameCount - 1) {
@@ -124,6 +130,9 @@ public final class GhostPlayback {
         float targetTick = Timer.getElapsedNanos() / 50_000_000.0f + playbackOffsetTicks;
         while (frameIndex + 1 < frameCount && data.ticks()[frameIndex + 1] <= targetTick) {
             frameIndex++;
+        }
+        while (frameIndex > 0 && data.ticks()[frameIndex] > targetTick) {
+            frameIndex--;
         }
         if (frameIndex >= frameCount) {
             frameIndex = frameCount - 1;

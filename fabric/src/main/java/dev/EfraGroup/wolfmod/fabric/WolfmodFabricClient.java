@@ -46,6 +46,11 @@ public class WolfmodFabricClient implements net.fabricmc.api.ClientModInitialize
     @Override
     public void onInitializeClient() {
         WolfClient.bootstrap();
+        // /wolfmod config (common) opens the YACL screen through this hook.
+        WolfClient.setConfigScreenOpener(() -> {
+            net.minecraft.client.MinecraftClient client = net.minecraft.client.MinecraftClient.getInstance();
+            client.execute(() -> client.setScreen(WolfConfigScreen.create(client.currentScreen)));
+        });
         installBridges();
         registerKeyBindings();
         registerPayloads();

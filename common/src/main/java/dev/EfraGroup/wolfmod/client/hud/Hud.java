@@ -182,7 +182,9 @@ public class Hud {
         // plus a dim slot for the finish. Green = ahead, red = behind, yellow = tie.
         if (showSlideBar) {
             int barY = (deltaMs != null ? timeY + fontHeight + ROW_GAP + fontHeight : timeY + fontHeight) + ROW_GAP + 1;
-            int slots = Math.max(cpDeltas.size() + 1, totalCps);
+            // Fixed slot count (checkpoints + finish) so segment widths don't
+            // reflow mid-lap when the last checkpoint lands.
+            int slots = totalCps > 0 ? totalCps + 1 : cpDeltas.size() + 1;
             int barX = contentX;
             int segW = Math.max(6, (contentW - (slots - 1) * SEG_GAP) / Math.max(1, slots));
             for (int i = 0; i < slots; i++) {

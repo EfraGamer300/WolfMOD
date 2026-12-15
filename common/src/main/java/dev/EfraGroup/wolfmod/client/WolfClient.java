@@ -38,6 +38,28 @@ public final class WolfClient {
 
     private static WolfTimingClient timingClient = new WolfTimingClient();
 
+    /**
+     * Loader-provided "open the mod config screen" action (the YACL screen
+     * lives in the fabric module). Registered by the loader at startup; the
+     * {@code /wolfmod config} command calls it. Null on loaders that don't
+     * provide a screen — the command then tells the player to use F9/ModMenu.
+     */
+    private static volatile Runnable configScreenOpener;
+
+    public static void setConfigScreenOpener(Runnable opener) {
+        configScreenOpener = opener;
+    }
+
+    /** Opens the mod config screen if the loader provided one. Returns false otherwise. */
+    public static boolean openConfigScreen() {
+        Runnable opener = configScreenOpener;
+        if (opener == null) {
+            return false;
+        }
+        opener.run();
+        return true;
+    }
+
     private WolfClient() {
     }
 

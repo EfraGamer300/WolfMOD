@@ -20,8 +20,11 @@ public final class GhostBoat extends BoatEntity {
     }
 
     public GhostBoat(World world, GhostBoatType boatType) {
-        super(boatType.entityType, world, () -> boatType.item.asItem());
-        this.boatType = boatType == null ? GhostBoatType.OAK : boatType;
+        // Resolve null BEFORE super(...): the old code dereferenced boatType
+        // in the super call, so the null fallback below could never run.
+        super((boatType != null ? boatType : GhostBoatType.OAK).entityType, world,
+                () -> (boatType != null ? boatType : GhostBoatType.OAK).item.asItem());
+        this.boatType = boatType != null ? boatType : GhostBoatType.OAK;
         // Ghost is purely visual: ignore blocks too (noClip skips the whole
         // collision adjustment, so it never snags on terrain it replays over).
         this.noClip = true;

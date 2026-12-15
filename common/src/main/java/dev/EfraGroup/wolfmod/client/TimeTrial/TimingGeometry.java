@@ -285,7 +285,12 @@ public final class TimingGeometry {
         if (shape == Shape.POLY && (points == null || points.length < 3)) {
             throw new IllegalArgumentException("Região POLY sem pontos: " + id);
         }
-        int regionIndex = integer(object, "index", 0);
+        // Prefer the server-assigned "index" (checkpoint id). When the field
+        // is absent, fall back to the position in the array — the old default
+        // of 0 collapsed every checkpoint to index 0, so the detector
+        // considered all checkpoints passed after the first one. Our server
+        // always sends the field, so this only hardens foreign payloads.
+        int regionIndex = object.has("index") ? integer(object, "index", index) : index;
         return new TimingRegion(id, role, shape, min, max, points, regionIndex);
     }
 
