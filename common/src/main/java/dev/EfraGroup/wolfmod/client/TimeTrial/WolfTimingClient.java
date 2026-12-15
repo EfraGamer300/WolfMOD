@@ -49,13 +49,6 @@ public final class WolfTimingClient {
      */
     private static final int UPLOAD_CHUNK_FRAMES = 512;
 
-    /**
-     * Legacy 2-tick recording cadence, kept for reference. Recording is now
-     * BoatLabs-style: one node per client tick with a real millis delta, converted
-     * to tick stamps on finish (see GhostManagerClient.recordNode/nodesToFrames).
-     */
-    private static final int RECORD_INTERVAL_TICKS = 2;
-
     /** Pending upload chunks, one flushed per tick to avoid frame spikes. */
     private final java.util.Queue<GhostUploadPayload> uploadQueue = new java.util.concurrent.ConcurrentLinkedQueue<>();
     private static final Gson GSON = new GsonBuilder().serializeNulls().create();
@@ -96,7 +89,14 @@ public final class WolfTimingClient {
     private String lastResultRunId;
     private Long lastResultDisplayMillis;
     private String currentTrackId;
-    private int recordTick;
+    /**
+     * Track of the lap promoted+queued at the last END crossing, awaiting the
+     * server verdict. The promotion/upload happen BEFORE onResult arrives
+     * (looped circuits need the new ghost immediately), so a rejection must
+     * clear the queued chunks for this track — cancelRecording() alone can't,
+     * the recording lists are already empty by then.
+     */
+    private String pendingPromotedTrackId;
 
     /** Reference lap: finish time and checkpoint times (millis since the start), in order. */
     private long compareLapMillis;
@@ -181,6 +181,10 @@ public final class WolfTimingClient {
         armed = false;
         geometryInstalled = false;
         ready = false;
+        // Unsent chunks belong to the removed track — never flush them into
+        // whatever server/session comes next.
+        uploadQueue.clear();
+        pendingPromotedTrackId = null;
         currentTrackId = null;
         localStartNanos = 0L;
         loopStartedAtNanos = 0L;
@@ -366,7 +370,6 @@ public final class WolfTimingClient {
         net.minecraft.util.math.Vec3d position = vehicle.getPos();
         GhostManagerClient.recordNode((float) position.x, (float) position.y,
                 (float) position.z, vehicle.getYaw(0.0F));
-        recordTick++;
     }
 
     /**
@@ -411,14 +414,24 @@ public final class WolfTimingClient {
         }
     }
 
-    /** Sends at most one queued chunk per tick, keeping the frame budget intact. */
+    /**
+     * Sends at most one queued chunk per tick, keeping the frame budget intact.
+     * Gated on the ghost-upload channel itself (not the generic config
+     * channel): on a server that accepts config but not ghost_upload, send()
+     * would throw — guard it and never let it kill the client tick.
+     */
     private void flushUploadQueue() {
-        if (uploadQueue.isEmpty() || !canSend()) {
+        if (uploadQueue.isEmpty() || !WolfNetwork.canSendGhostUpload()) {
             return;
         }
         GhostUploadPayload chunk = uploadQueue.poll();
         if (chunk != null) {
-            WolfNetwork.sendGhostUpload(chunk);
+            try {
+                WolfNetwork.sendGhostUpload(chunk);
+            } catch (RuntimeException ignored) {
+                // Channel went away mid-flush; drop the chunk rather than
+                // crashing the tick. The server simply never reassembles it.
+            }
         }
     }
 
@@ -509,6 +522,9 @@ public final class WolfTimingClient {
         ready = false;
         v1TimingSeen = false;
         loopStartedAtNanos = 0L;
+        // Chunks queued for the old server must not leak into the next session.
+        uploadQueue.clear();
+        pendingPromotedTrackId = null;
         localCheckpointMillis.clear();
         compareLapMillis = 0L;
         compareCheckpointMillis.clear();
@@ -633,9 +649,14 @@ public final class WolfTimingClient {
                 dev.EfraGroup.wolfmod.client.GhostConfig cfg = dev.EfraGroup.wolfmod.client.GhostConfig.get();
                 // Persist ONLY the auto part. The manual offset (ghostPlaybackOffset)
                 // and trim are the user's and must never be overwritten here;
-                // the effective offset is auto + manual + trim.
-                cfg.ghostAutoOffsetTicks = dev.EfraGroup.wolfmod.client.GhostConfig.clampOffset(autoTicks);
-                cfg.save();
+                // the effective offset is auto + manual + trim. Save only when
+                // the value actually changed (whole ghost.json write per pong
+                // was a recurring hitch).
+                int newAuto = dev.EfraGroup.wolfmod.client.GhostConfig.clampOffset(autoTicks);
+                if (newAuto != cfg.ghostAutoOffsetTicks) {
+                    cfg.ghostAutoOffsetTicks = newAuto;
+                    cfg.save();
+                }
                 GhostManagerClient.applyPlaybackOffset(cfg.effectivePlaybackOffsetTicks(autoTicks));
             }
         }
@@ -662,11 +683,23 @@ public final class WolfTimingClient {
         if (!accepted) {
             // Server rejected the client proposal: adopt the server's official
             // time as the lap reference and drop the ghost upload for this lap
-            // (the server only stores a lap whose time it validated).
+            // (the server only stores a lap whose time it validated). The
+            // promotion at END already queued the chunks, so they must be
+            // removed from uploadQueue here — cancelRecording() only clears
+            // the (already empty) recording lists. The locally promoted
+            // ghost stays until the server sends a correcting ghost_data or
+            // the player beats it again; the upload is what must not leak.
+            if (pendingPromotedTrackId != null) {
+                String rejectedTrack = pendingPromotedTrackId;
+                uploadQueue.removeIf(chunk -> rejectedTrack.equals(chunk.trackId()));
+                pendingPromotedTrackId = null;
+            }
             GhostManagerClient.cancelRecording();
             if (display > 0L) {
                 previousLapMillis = display;
             }
+        } else {
+            pendingPromotedTrackId = null;
         }
     }
 
@@ -698,6 +731,13 @@ public final class WolfTimingClient {
             case NOT_DRIVING, WORLD_CHANGED, TELEPORT, DISCONNECTED -> {
                 detector.invalidateRun();
                 localStartNanos = 0L;
+                // The run is dead: cancel the in-progress recording too, or
+                // its orphan nodes merge into the next lap recorded via the
+                // local timer (/wolfmod start) which never calls
+                // beginRecording. Also drop stale checkpoint deltas.
+                GhostManagerClient.cancelRecording();
+                localCheckpointMillis.clear();
+                lastDeltaMillis = null;
                 Timer.reset();
             }
             default -> {
@@ -762,9 +802,8 @@ public final class WolfTimingClient {
             // ticks and only advance while the timer runs. Rebase it on the lap clock, or the
             // ghost starts already past its last frame (which is why it stopped showing).
             GhostManagerClient.startPlayback();
-            // Begin this client's own copy of the lap. recordTick restarts at 0 so the tick
-            // stamps line up with the playback index the ghost renderer expects.
-            recordTick = 0;
+            // Begin this client's own copy of the lap (node deltas are relative,
+            // so no counter reset is needed).
             GhostManagerClient.beginRecording(currentTrackId);
             sendReport(role, atNanos, atNanos, 0L, crossing.region().id());
         } else if (role == TimingRegion.Role.CHECKPOINT) {
@@ -803,6 +842,9 @@ public final class WolfTimingClient {
                 GhostManagerClient.promoteLocalLap(
                     currentTrackId, displayMillis, GhostManagerClient.peekPendingUpload());
                 uploadRecordedLap();
+                // Await the server verdict (onResult): if rejected, the queued
+                // chunks for this track are dropped there.
+                pendingPromotedTrackId = currentTrackId;
                 // Re-anchor playback for the new lap if this is a looped circuit:
                 // promoteLocalLap -> apply() already restarted playback, and the
                 // circular block below restarts it again at the crossing — harmless.
@@ -822,7 +864,6 @@ public final class WolfTimingClient {
                 localCheckpointMillis.clear();
                 Timer.startAtNanos(atNanos);
                 GhostManagerClient.startPlayback();
-                recordTick = 0;
                 GhostManagerClient.beginRecording(currentTrackId);
             }
         }

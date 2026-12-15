@@ -22,9 +22,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(AbstractBoatEntityRenderer.class)
 public class AbstractBoatEntityRendererMixin {
-    /** Amarelo com ~50% de alpha (ARGB), multiplicado na textura do barco. */
-    private static final int GHOST_BOAT_COLOR = 0x80FFFF00;
-
     @Redirect(
             method = "render(Lnet/minecraft/client/render/entity/state/BoatEntityRenderState;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V",
             at = @At(

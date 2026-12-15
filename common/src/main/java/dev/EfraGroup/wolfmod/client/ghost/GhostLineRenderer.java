@@ -59,6 +59,9 @@ public final class GhostLineRenderer {
         // emit vertices in camera-relative space via the peek Entry only.
         float prevX = 0.0f, prevY = 0.0f, prevZ = 0.0f;
         boolean first = true;
+        // Read once per frame: GhostConfig.get() is synchronized and the loop
+        // runs over up to 2000 vertices at 60+ fps.
+        int lineColor = GhostConfig.get().lineColor;
         for (int i = 0; i < line.pointCount(); i++) {
             Vec3d point = line.pointAt(i);
             if (point == null) {
@@ -82,7 +85,7 @@ public final class GhostLineRenderer {
             // the camera rotated, which is exactly the "line shifts when I move
             // the camera" bug.
             consumer.vertex(matrices.peek(), px, py, pz)
-                    .color(GhostConfig.get().lineColor)
+                    .color(lineColor)
                     .normal(px - prevX, py - prevY, pz - prevZ);
             prevX = px;
             prevY = py;

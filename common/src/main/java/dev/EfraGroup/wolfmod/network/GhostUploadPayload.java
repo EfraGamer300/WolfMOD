@@ -29,6 +29,9 @@ public record GhostUploadPayload(
 
     public static final Id<GhostUploadPayload> ID = new Id<>(Identifier.of("wolfnetwork", "ghost_upload"));
 
+    /** Hard ceiling per chunk (client sends 512-frame chunks; allow headroom). */
+    private static final int MAX_FRAMES_PER_CHUNK = 2048;
+
     public static final PacketCodec<PacketByteBuf, GhostUploadPayload> CODEC = new PacketCodec<>() {
         @Override
         public GhostUploadPayload decode(PacketByteBuf buf) {
@@ -37,6 +40,9 @@ public record GhostUploadPayload(
             int chunkIndex = buf.readVarInt();
             int chunkCount = buf.readVarInt();
             int frameCount = buf.readVarInt();
+            if (frameCount < 0 || frameCount > MAX_FRAMES_PER_CHUNK) {
+                throw new IllegalArgumentException("GhostUploadPayload frameCount out of range: " + frameCount);
+            }
 
             int[] ticks = new int[frameCount];
             float[] xs = new float[frameCount];

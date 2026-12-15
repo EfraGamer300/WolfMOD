@@ -75,6 +75,8 @@ public final class GhostManagerClient {
      * allocate an array per frame for no reason.
      */
 private static volatile GhostLineRenderer.GhostLine currentLine;
+/** World the current line was built in; the trail must not leak across dimensions. */
+private static volatile ClientWorld currentLineWorld;
 
     /** Height above the recorded boat position for the PB ground line.
      *  1 block up keeps the trail readable over ice/water/terrain. */
@@ -103,6 +105,7 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
         currentLine = GhostLineRenderer.GhostLine.from(
                 data.xs(), data.ys(), data.zs(),
                 GhostConfig.get().lineColor, LINE_HEIGHT_OFFSET);
+        currentLineWorld = MinecraftClient.getInstance().world;
         if (data.trackId() != null && data.lapTimeMs() > 0L) {
             LOCAL_BEST_MILLIS.put(data.trackId(), data.lapTimeMs());
         }
@@ -165,11 +168,16 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
         currentLine = GhostLineRenderer.GhostLine.from(
                 cached.xs(), cached.ys(), cached.zs(),
                 GhostConfig.get().lineColor, LINE_HEIGHT_OFFSET);
+        currentLineWorld = MinecraftClient.getInstance().world;
         if (cached.lapTimeMs() > 0L) {
             LOCAL_BEST_MILLIS.put(trackId, cached.lapTimeMs());
         }
         if (enabled) {
-            PLAYBACK.start();
+            // Route through startPlayback() so the effective offset
+            // (auto+manual+trim) is applied — calling PLAYBACK.start()
+            // directly replayed the cached ghost with the previous track's
+            // leftover offset until the next START crossing.
+            startPlayback();
         }
         return true;
     }
@@ -180,28 +188,44 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
         return value == null ? 0L : value;
     }
 
-    /** Position-only view of the current ghost, for the ground trail. */
+    /**
+     * Position-only view of the current ghost, for the ground trail. Scoped
+     * to the world it was loaded in (same boatWorld/riderWorld guards the
+     * entities have): after a dimension hop the previous track's trail must
+     * not draw at old coordinates in the new world.
+     */
     public static GhostLineRenderer.GhostLine currentLine() {
+        if (currentLine == null) return null;
+        ClientWorld world = MinecraftClient.getInstance().world;
+        if (world == null) return null;
+        if (currentLineWorld != null && currentLineWorld != world) {
+            currentLine = null;
+            currentLineWorld = null;
+            return null;
+        }
         return currentLine;
     }
 
     /**
-     * Whether the ground trail is shown: config flags AND the ghost toggle.
-     * Used to be config-only, so /wolfmod toggle_ghost off discarded the
-     * boat/rider but the line kept drawing forever.
+     * Whether the ground trail is shown: the single line flag AND the ghost
+     * toggle. There used to be two flags (renderLine for commands/keybind,
+     * renderPersonalBestLine for YACL) ANDed together, so surfaces disagreed:
+     * the toggle could report "ativada" while the YACL flag kept it hidden.
+     * Now renderPersonalBestLine is the one flag; renderLine is kept in sync
+     * as a mirror for any legacy readers.
      */
     public static boolean isLineVisible() {
         if (!enabled) return false;
-        GhostConfig config = GhostConfig.get();
-        return config.renderLine && config.renderPersonalBestLine;
+        return GhostConfig.get().renderPersonalBestLine;
     }
 
-    /** Flips the ground trail and persists the choice. Returns the new state. */
+    /** Flips the ground trail (single flag) and persists. Returns EFFECTIVE visibility. */
     public static boolean toggleLine() {
         GhostConfig config = GhostConfig.get();
-        config.renderLine = !config.renderLine;
+        config.renderPersonalBestLine = !config.renderPersonalBestLine;
+        config.renderLine = config.renderPersonalBestLine;
         config.save();
-        return config.renderLine;
+        return isLineVisible();
     }
 
     /** Begins capturing the current lap for later upload to the server. */
@@ -356,6 +380,7 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
         discardRider();
         currentTrackId = null;
         currentLine = null;
+        currentLineWorld = null;
     }
 
     public static boolean toggleEnabled() {
@@ -394,18 +419,6 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
 
     public static String currentTrackId() {
         return currentTrackId;
-    }
-
-    /** Pose atual do ghost, ou null quando desligado/sem mundo. */
-    public static GhostPose currentPose() {
-        if (!enabled) {
-            return null;
-        }
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.world == null) {
-            return null;
-        }
-        return PLAYBACK.samplePoseTick();
     }
 
     /** Chamado no fim do client tick: posiciona o barco a partir do playback. */
@@ -447,10 +460,14 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
             discardRider();
             return;
         }
-        if (boatEntity == null || boatWorld != client.world) {
+        // Recreate when the configured boat type changed in YACL — otherwise
+        // the cached entity kept the old type until the next discard, making
+        // the setting look broken.
+        GhostBoatType wantedType = GhostBoatType.fromId(GhostConfig.get().ghostBoatType);
+        if (boatEntity == null || boatWorld != client.world || boatEntity.getBoatType() != wantedType) {
             discardBoat();
             boatWorld = client.world;
-            boatEntity = new GhostBoat(client.world, GhostBoatType.fromId(GhostConfig.get().ghostBoatType));
+            boatEntity = new GhostBoat(client.world, wantedType);
             boatEntity.setNoGravity(true);
             boatEntity.noClip = true;
             boatEntity.setSilent(true);

@@ -20,6 +20,9 @@ public record GhostDataPayload(
 ) implements CustomPayload {
     public static final Id<GhostDataPayload> ID = new Id<>(Identifier.of("wolfnetwork", "ghost_data"));
 
+    /** Hard ceiling mirroring the server/client frame cap (GhostManagerClient.MAX_FRAMES). */
+    private static final int MAX_FRAMES = 2000;
+
     public static final PacketCodec<PacketByteBuf, GhostDataPayload> CODEC = new PacketCodec<>() {
         @Override
         public GhostDataPayload decode(PacketByteBuf buf) {
@@ -28,6 +31,12 @@ public record GhostDataPayload(
             long lapTimeMs = buf.readLong();
             int sampleIntervalTicks = buf.readVarInt();
             int frameCount = buf.readVarInt();
+            // frameCount comes straight off the wire: never allocate from an
+            // unbounded/hostile value. A malformed payload must degrade to
+            // "no ghost", not OOM/crash the networking thread.
+            if (frameCount < 0 || frameCount > MAX_FRAMES) {
+                throw new IllegalArgumentException("GhostDataPayload frameCount out of range: " + frameCount);
+            }
 
             int[] ticks = new int[frameCount];
             float[] xs = new float[frameCount];

@@ -137,10 +137,8 @@ public final class WolfCommands {
         dispatcher.register(builder.literal("linetoggle")
                 .requires(src -> ServerInfoManager.isOnWolfNetwork())
                 .executes(context -> {
-                    GhostConfig cfg = GhostConfig.get();
-                    cfg.renderLine = !cfg.renderLine;
-                    cfg.save();
-                    source.apply(context).feedback(Text.literal(cfg.renderLine
+                    boolean visible = GhostManagerClient.toggleLine();
+                    source.apply(context).feedback(Text.literal(visible
                             ? "[WolfMod] Linha de personal best ativada."
                             : "[WolfMod] Linha de personal best desativada."));
                     return 1;
@@ -155,10 +153,8 @@ public final class WolfCommands {
         dispatcher.register(builder.literal("wolfmod")
                 .requires(src -> ServerInfoManager.isOnWolfNetwork())
                 .then(builder.literal("toggle_line").executes(context -> {
-                    GhostConfig cfg = GhostConfig.get();
-                    cfg.renderLine = !cfg.renderLine;
-                    cfg.save();
-                    source.apply(context).feedback(Text.literal(cfg.renderLine
+                    boolean visible = GhostManagerClient.toggleLine();
+                    source.apply(context).feedback(Text.literal(visible
                             ? "[WolfMod] Linha de personal best ativada."
                             : "[WolfMod] Linha de personal best desativada."));
                     return 1;

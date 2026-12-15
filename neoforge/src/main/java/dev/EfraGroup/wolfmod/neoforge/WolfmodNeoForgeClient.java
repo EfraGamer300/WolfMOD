@@ -55,6 +55,7 @@ public final class WolfmodNeoForgeClient {
         NeoForge.EVENT_BUS.addListener(WolfmodNeoForgeClient::onClientLoggingOut);
         NeoForge.EVENT_BUS.addListener(WolfmodNeoForgeClient::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(WolfmodNeoForgeClient::onScreenRenderPost);
+        NeoForge.EVENT_BUS.addListener(WolfmodNeoForgeClient::onRenderLevelStage);
     }
 
     private static void installBridges() {
@@ -177,6 +178,19 @@ public final class WolfmodNeoForgeClient {
         if (event.getScreen() instanceof GameMenuScreen) {
             WolfClient.renderPauseHud(event.getGuiGraphics(), event.getRenderTickCount().getGameTimeDeltaPartialTick(false));
         }
+    }
+
+    /**
+     * PB ground line (was Fabric-only via WorldRenderEvents). AFTER_ENTITIES
+     * matches the fabric hook: matrix stack is already camera-relative there,
+     * which is what GhostLineRenderer expects.
+     */
+    private static void onRenderLevelStage(net.neoforged.neoforge.client.event.RenderLevelStageEvent.AfterEntities event) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.world == null || client.player == null) {
+            return;
+        }
+        WolfClient.renderGhostTrail(event.getPoseStack(), client.getBufferBuilders().getEntityVertexConsumers(), client.gameRenderer.getCamera());
     }
 
     static void onWolfConfig(WolfConfigPayload payload) {

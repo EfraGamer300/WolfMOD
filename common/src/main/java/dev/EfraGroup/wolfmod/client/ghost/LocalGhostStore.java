@@ -29,6 +29,14 @@ public final class LocalGhostStore {
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
+    /** Single-threaded writer: ghost saves are pure cache, order doesn't matter, hitches do. */
+    private static final java.util.concurrent.ExecutorService WRITER =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "wolfmod-ghost-store");
+                t.setDaemon(true);
+                return t;
+            });
+
     private LocalGhostStore() {
     }
 
@@ -47,7 +55,15 @@ public final class LocalGhostStore {
         if (target == null) {
             return false;
         }
+        // Async: pretty-printing up to 2000 frames + file write on the client
+        // thread hitched the tick that also starts playback. The entry is
+        // fully built here (snapshot), the I/O happens on WRITER.
         Entry entry = new Entry(FORMAT_VERSION, trackId, data);
+        WRITER.execute(() -> writeEntry(target, entry));
+        return true;
+    }
+
+    private static void writeEntry(Path target, Entry entry) {
         Path temp = target.resolveSibling(target.getFileName() + ".tmp");
         try {
             Files.createDirectories(target.getParent());
@@ -55,14 +71,12 @@ public final class LocalGhostStore {
                 GSON.toJson(entry, writer);
             }
             Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
-            return true;
         } catch (IOException | RuntimeException failure) {
             try {
                 Files.deleteIfExists(temp);
             } catch (IOException ignored) {
                 // Nothing useful to do; the stale temp is harmless.
             }
-            return false;
         }
     }
 

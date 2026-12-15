@@ -10,15 +10,26 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Hides the vanilla actionbar (overlay message) while a lap is being timed, so the server's
- * "checkpoint 2/5" style messages do not fight the mod's timer HUD.
+ * Hides server overlay spam (the race plugin's "checkpoint 2/5" style
+ * messages) while a lap is being timed, so it does not fight the mod's timer
+ * HUD.
+ *
+ * <p>Must NOT swallow the mod's own local actionbar messages: CarPhysics
+ * speedo and WolfClient radio feedback use player.sendMessage(t, true),
+ * which lands here too. Those carry the mod's own prefixes and pass through.
  */
 @Mixin(InGameHud.class)
 public class InGameHudMixin {
     @Inject(method = "setOverlayMessage", at = @At("HEAD"), cancellable = true)
     private void wolfmod$hideOverlayDuringTiming(Text message, boolean tinted, CallbackInfo ci) {
-        if (Timer.isRunning() && GhostConfig.get().useTimeTrialTimer) {
-            ci.cancel();
+        if (!Timer.isRunning() || !GhostConfig.get().useTimeTrialTimer) {
+            return;
         }
+        String plain = message.getString();
+        if (plain.contains("[Carro]") || plain.contains("[Rádio]")
+                || plain.contains("[WolfMod]") || plain.contains("[Wolf]")) {
+            return; // our own local HUD/feedback — never suppress
+        }
+        ci.cancel();
     }
 }

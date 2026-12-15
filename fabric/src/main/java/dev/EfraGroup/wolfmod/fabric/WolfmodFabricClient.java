@@ -181,11 +181,9 @@ public class WolfmodFabricClient implements net.fabricmc.api.ClientModInitialize
                 client.setScreen(new dev.EfraGroup.wolfmod.client.radio.RadioConfigScreen());
             }
             if (toggleLineKeyBinding.wasPressed()) {
-                dev.EfraGroup.wolfmod.client.GhostConfig cfg = dev.EfraGroup.wolfmod.client.GhostConfig.get();
-                cfg.renderLine = !cfg.renderLine;
-                cfg.save();
+                boolean visible = dev.EfraGroup.wolfmod.client.ghost.GhostManagerClient.toggleLine();
                 if (client.player != null) {
-                    client.player.sendMessage(net.minecraft.text.Text.literal(cfg.renderLine
+                    client.player.sendMessage(net.minecraft.text.Text.literal(visible
                             ? "[WolfMod] Linha de personal best ativada."
                             : "[WolfMod] Linha de personal best desativada."), false);
                 }

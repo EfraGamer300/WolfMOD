@@ -86,7 +86,14 @@ public final class WolfConfigScreen {
                                         value -> config.lineColor = value.getRGB()))
                                 .build())
                         .build())
-                .save(config::save)
+                .save(() -> {
+                    config.save();
+                    // Apply the offset live: without this, YACL edits waited
+                    // until the next lap start (startPlayback) to take effect.
+                    config.renderLine = config.renderPersonalBestLine;
+                    dev.EfraGroup.wolfmod.client.ghost.GhostManagerClient.applyPlaybackOffset(
+                            config.effectivePlaybackOffsetTicks(0));
+                })
                 .build()
                 .generateScreen(parent);
     }

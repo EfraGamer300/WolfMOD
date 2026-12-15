@@ -261,23 +261,32 @@ public final class PackSync {
                 }
                 save();
             }
-            Path zip = ensureVerified(address, zipUrl, sha1);
-            if (zip == null) {
-                return;
-            }
-            Entry entry;
-            synchronized (PackSync.class) {
-                entry = ENTRIES.get(address);
-                if (entry == null) {
+            // Hashing a multi-MB zip on the client thread hitched the join
+            // tick. Verify off-thread; hop back only to apply the pack.
+            Thread verifyThread = new Thread(() -> {
+                Path zip = ensureVerified(address, zipUrl, sha1);
+                if (zip == null) {
                     return;
                 }
-                entry.sha1 = sha1;
-                save();
-            }
-            applyPack(client, entry.file);
-            if (responder != null) {
-                responder.sendConfig(new WolfConfigPayload("pack_ready", sha1));
-            }
+                Entry entry;
+                synchronized (PackSync.class) {
+                    entry = ENTRIES.get(address);
+                    if (entry == null) {
+                        return;
+                    }
+                    entry.sha1 = sha1;
+                    save();
+                }
+                String file = entry.file;
+                client.execute(() -> {
+                    applyPack(client, file);
+                    if (responder != null) {
+                        responder.sendConfig(new WolfConfigPayload("pack_ready", sha1));
+                    }
+                });
+            }, "WolfMOD-PackVerify");
+            verifyThread.setDaemon(true);
+            verifyThread.start();
         } catch (Exception ignored) {
         }
     }

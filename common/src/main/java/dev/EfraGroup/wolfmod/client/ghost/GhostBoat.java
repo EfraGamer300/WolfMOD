@@ -94,20 +94,4 @@ public final class GhostBoat extends BoatEntity {
             setPaddlesMoving(true, true);
         }
     }
-
-    public void syncPassenger(Entity passenger) {
-        EntityDimensions dimensions = passenger.getDimensions(passenger.getPose());
-        Vec3d attachment = getPassengerAttachmentPos(passenger, dimensions, 1.0f);
-        double passengerX = getX() + attachment.x;
-        double passengerY = getY() + attachment.y;
-        double passengerZ = getZ() + attachment.z;
-
-        // BoatLabs parity: plain setPosition only. Copying into prev/lastRender
-        // here froze the render interpolation at the same spot every frame,
-        // which is what made the rider teleport between points.
-        passenger.setPosition(passengerX, passengerY, passengerZ);
-        passenger.setBodyYaw(getYaw());
-        passenger.setHeadYaw(getYaw());
-        passenger.setYaw(MathHelper.wrapDegrees(getYaw()));
-    }
 }

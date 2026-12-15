@@ -39,10 +39,9 @@ import org.lwjgl.glfw.GLFW;
  * os mesmos nomes de classe, entao tick/conexao/pacotes/comandos/tela usam as
  * classes do Fabric API direto.
  *
- * Os dois pontos que o QFAPI nao cobre sao HUD e render de mundo: no Fabric eles
- * vem de HudRenderCallback e WorldRenderEvents. O HUD e coberto por mixin
- * (DrawContextMixin); o ghost agora e entidade real no mundo, renderizado
- * pelo vanilla, sem hook de render dedicado.
+ * O HUD e coberto por mixin (DrawContextMixin); o ghost e entidade real no
+ * mundo. A linha do PB precisa do hook de render de mundo (WorldRenderEvents,
+ * via QFAPI) — sem ele, toggle_line era um controle morto no Quilt.
  */
 public final class WolfmodQuiltClient {
     private static KeyBinding radioKeyBinding;
@@ -98,6 +97,10 @@ public final class WolfmodQuiltClient {
                         WolfClient.renderPauseHud(context, tickDelta));
             }
         });
+
+        // PB ground line (QFAPI mirrors Fabric's WorldRenderEvents).
+        net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents.AFTER_ENTITIES.register(context ->
+                WolfClient.renderGhostTrail(context.matrixStack(), context.consumers(), context.camera()));
     }
 
     private static void installBridges() {
