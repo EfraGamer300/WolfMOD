@@ -50,8 +50,9 @@ public final class WolfTimingClient {
     private static final int UPLOAD_CHUNK_FRAMES = 512;
 
     /**
-     * Local recording cadence. Matches the server's ghost sample interval: the upload
-     * protocol carries positions only, so a 1-tick capture would be replayed at half speed.
+     * Legacy 2-tick recording cadence, kept for reference. Recording is now
+     * BoatLabs-style: one node per client tick with a real millis delta, converted
+     * to tick stamps on finish (see GhostManagerClient.recordNode/nodesToFrames).
      */
     private static final int RECORD_INTERVAL_TICKS = 2;
 
@@ -348,9 +349,11 @@ public final class WolfTimingClient {
     /**
      * Samples the boat while a lap is in progress so the client holds its own copy of the run.
      *
-     * <p>Every tick, matching the server's ghost cadence closely enough for playback: the
-     * frames carry their own tick stamp, so the client reconstructs real timing rather than
-     * assuming a fixed interval.
+     * <p>BoatLabs-style: one node per client tick carrying the real elapsed
+     * milliseconds since the previous node ({@code millisSinceLast}). The
+     * conversion to tick-stamped frames happens at {@code finishRecording}, so
+     * playback timing is reconstructed from true elapsed time rather than an
+     * assumed fixed interval.
      */
     private void recordFrameIfRunning(MinecraftClient client) {
         if (!Timer.isRunning() || currentTrackId == null) {
@@ -361,10 +364,8 @@ public final class WolfTimingClient {
         }
         net.minecraft.entity.Entity vehicle = client.player.getVehicle();
         net.minecraft.util.math.Vec3d position = vehicle.getPos();
-        if (recordTick % RECORD_INTERVAL_TICKS == 0) {
-            GhostManagerClient.recordFrame(recordTick, (float) position.x, (float) position.y,
-                    (float) position.z, vehicle.getYaw(0.0F));
-        }
+        GhostManagerClient.recordNode((float) position.x, (float) position.y,
+                (float) position.z, vehicle.getYaw(0.0F));
         recordTick++;
     }
 

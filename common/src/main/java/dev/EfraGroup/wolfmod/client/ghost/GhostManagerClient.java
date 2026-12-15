@@ -50,6 +50,20 @@ public final class GhostManagerClient {
     public record LocalFrame(int tick, float x, float y, float z, float yaw) {
     }
 
+    /**
+     * One node of the in-progress lap recording, BoatLabs-style: pose plus the
+     * {@code millisSinceLast} delta from the previous node (0 for the first).
+     * Captured every client tick with a real monotonic delta, so playback and
+     * upload reconstruct true timing even when frame rate or tick rate wobble.
+     */
+    public record RecordingNode(float x, float y, float z, float yaw, int millisSinceLast) {
+    }
+
+    /** Hard cap on nodes kept per lap before the final downsample (BoatLabs MAX_CAPACITY analogue). */
+    private static final int MAX_RECORDING_NODES = 20000;
+    private static volatile long lastNodeNanos;
+    private static final List<RecordingNode> recordingNodes = Collections.synchronizedList(new ArrayList<>());
+
 /**
      * Position-only view of the current ghost, rebuilt when the ghost changes.
      *
@@ -186,6 +200,22 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
         if (trackId == null || trackId.isBlank()) return;
         pendingUploadTrackId = trackId;
         pendingUpload.clear();
+        recordingNodes.clear();
+        lastNodeNanos = System.nanoTime();
+    }
+
+    /**
+     * Appends one node of the in-progress lap, BoatLabs-style: the pose plus the
+     * real elapsed milliseconds since the previous node. Called every client
+     * tick while the timer runs; bounded by {@link #MAX_RECORDING_NODES}.
+     */
+    public static void recordNode(float x, float y, float z, float yaw) {
+        if (pendingUploadTrackId == null) return;
+        if (recordingNodes.size() >= MAX_RECORDING_NODES) return;
+        long now = System.nanoTime();
+        int millis = recordingNodes.isEmpty() ? 0 : (int) Math.max(0L, (now - lastNodeNanos) / 1_000_000L);
+        lastNodeNanos = now;
+        recordingNodes.add(new RecordingNode(x, y, z, yaw, millis));
     }
 
     /** Appends one frame of the in-progress lap, keeping the list bounded. */
@@ -199,13 +229,38 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
     public static void cancelRecording() {
         pendingUploadTrackId = null;
         pendingUpload.clear();
+        recordingNodes.clear();
     }
 
     /** Snapshot of the in-progress recording WITHOUT consuming it (for local PB promotion). */
     public static java.util.List<LocalFrame> peekPendingUpload() {
+        java.util.List<LocalFrame> fromNodes = nodesToFrames();
+        if (!fromNodes.isEmpty()) return fromNodes;
         synchronized (pendingUpload) {
             return new ArrayList<>(pendingUpload);
         }
+    }
+
+    /**
+     * Converts the BoatLabs-style nodes (pose + millisSinceLast) into the legacy
+     * tick-stamped frames the upload/playback path already understands:
+     * {@code tick = cumulativeMillis / 50}. Falls back to the tick frames when no
+     * nodes were captured.
+     */
+    private static java.util.List<LocalFrame> nodesToFrames() {
+        java.util.List<RecordingNode> nodes;
+        synchronized (recordingNodes) {
+            if (recordingNodes.isEmpty()) return List.of();
+            nodes = new ArrayList<>(recordingNodes);
+        }
+        java.util.List<LocalFrame> frames = new ArrayList<>(nodes.size());
+        long cumulative = 0L;
+        for (RecordingNode node : nodes) {
+            cumulative += node.millisSinceLast();
+            int tick = (int) (cumulative / 50L);
+            frames.add(new LocalFrame(tick, node.x(), node.y(), node.z(), node.yaw()));
+        }
+        return frames;
     }
 
     /**
@@ -215,12 +270,15 @@ private static volatile GhostLineRenderer.GhostLine currentLine;
      */
     public static List<LocalFrame> finishRecording() {
         String trackId = pendingUploadTrackId;
-        List<LocalFrame> frames;
-        synchronized (pendingUpload) {
-            frames = new ArrayList<>(pendingUpload);
+        List<LocalFrame> frames = nodesToFrames();
+        if (frames.isEmpty()) {
+            synchronized (pendingUpload) {
+                frames = new ArrayList<>(pendingUpload);
+            }
         }
         pendingUploadTrackId = null;
         pendingUpload.clear();
+        recordingNodes.clear();
         if (trackId == null || frames.size() < 2) {
             return List.of();
         }
