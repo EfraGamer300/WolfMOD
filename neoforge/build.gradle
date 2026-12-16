@@ -110,8 +110,18 @@ tasks.register('compileRemapTool', JavaCompile) {
 }
 
 tasks.register('packCommonYarn', Jar) {
-    dependsOn ':common:classes'
+    dependsOn ':common:classes', ':common:processResources'
     from(project(':common').layout.buildDirectory.dir('classes/java/main'))
+    // Resources too (mixins.json, assets): the remapped jar is what gets
+    // shadowed into the final mod, so it must carry them like the fabric jar.
+    from(project(':common').layout.buildDirectory.dir('resources/main')) {
+        // The mixin configs are provided by this module instead: the shared
+        // ones carry a Yarn refmap that does not exist and is wrong for the
+        // Mojang runtime. Same for the shared accesswidener (Mojang copy here).
+        exclude 'wolfmod.mixins.json'
+        exclude 'wolfmod.client.mixins.json'
+        exclude 'wolfmod.accesswidener'
+    }
     archiveFileName.set('common-yarn.jar')
     destinationDirectory.set(layout.buildDirectory.dir('remap-tool'))
 }
