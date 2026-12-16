@@ -12,13 +12,12 @@ import dev.EfraGroup.wolfmod.platform.WolfNetwork;
 import dev.EfraGroup.wolfmod.platform.WolfNetworkBridge;
 import dev.EfraGroup.wolfmod.platform.WolfResponder;
 import java.util.UUID;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.GameMenuScreen;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.util.InputUtil;
-import net.minecraft.server.command.CommandSourceStack;
-import net.minecraft.server.command.Commands;
-import net.minecraft.text.Text;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
@@ -37,12 +36,12 @@ import org.lwjgl.glfw.GLFW;
  * corresponde a um evento do NeoForge e delega para o WolfClient do :common.
  */
 public final class WolfmodNeoForgeClient {
-    private static KeyBinding radioKeyBinding;
-    private static KeyBinding configKeyBinding;
-    private static KeyBinding toggleLineKeyBinding;
-    private static KeyBinding toggleGhostKeyBinding;
-    private static KeyBinding honkKeyBinding;
-    private static KeyBinding configScreenKeyBinding;
+    private static KeyMapping radioKeyMapping;
+    private static KeyMapping configKeyMapping;
+    private static KeyMapping toggleLineKeyMapping;
+    private static KeyMapping toggleGhostKeyMapping;
+    private static KeyMapping honkKeyMapping;
+    private static KeyMapping configScreenKeyMapping;
 
     private WolfmodNeoForgeClient() {
     }
@@ -51,8 +50,8 @@ public final class WolfmodNeoForgeClient {
         WolfClient.bootstrap();
         // /wolfmod config (common) opens the YACL screen through this hook.
         WolfClient.setConfigScreenOpener(() -> {
-            MinecraftClient client = MinecraftClient.getInstance();
-            client.execute(() -> client.setScreen(WolfConfigScreen.create(client.currentScreen)));
+            Minecraft client = Minecraft.getInstance();
+            client.execute(() -> client.setScreen(WolfConfigScreen.create(client.screen)));
         });
         installBridges();
 
@@ -71,7 +70,7 @@ public final class WolfmodNeoForgeClient {
         WolfNetwork.install(new WolfNetworkBridge() {
             @Override
             public boolean canSendConfig() {
-                return MinecraftClient.getInstance().getNetworkHandler() != null;
+                return Minecraft.getInstance().getConnection() != null;
             }
 
             @Override
@@ -81,7 +80,7 @@ public final class WolfmodNeoForgeClient {
 
             @Override
             public boolean canSendRadio() {
-                return MinecraftClient.getInstance().getNetworkHandler() != null;
+                return Minecraft.getInstance().getConnection() != null;
             }
 
             @Override
@@ -91,7 +90,7 @@ public final class WolfmodNeoForgeClient {
 
             @Override
             public boolean canSendGhostUpload() {
-                return MinecraftClient.getInstance().getNetworkHandler() != null;
+                return Minecraft.getInstance().getConnection() != null;
             }
 
             @Override
@@ -107,88 +106,91 @@ public final class WolfmodNeoForgeClient {
     }
 
     private static void registerKeyMappings(RegisterKeyMappingsEvent event) {
-        radioKeyBinding = new KeyBinding(
+        radioKeyMapping = new KeyMapping(
                 "key.wolfnmod.radio",
-                InputUtil.Type.KEYSYM,
+                com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM,
                 GLFW.GLFW_KEY_KP_0,
                 "category.wolfnmod.radio"
         );
-        configKeyBinding = new KeyBinding(
+        configKeyMapping = new KeyMapping(
                 "key.wolfnmod.radio_config",
-                InputUtil.Type.KEYSYM,
+                com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM,
                 GLFW.GLFW_KEY_KP_DECIMAL,
                 "category.wolfnmod.radio"
         );
         // Fabric parity: toggle line/ghost (unbound, rebindable), honk (H),
         // F9 opens the main config screen.
-        toggleLineKeyBinding = new KeyBinding(
+        toggleLineKeyMapping = new KeyMapping(
                 "key.wolfnmod.toggle_line",
-                InputUtil.Type.KEYSYM,
+                com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM,
                 GLFW.GLFW_KEY_UNKNOWN,
                 "category.wolfnmod.ghost"
         );
-        toggleGhostKeyBinding = new KeyBinding(
+        toggleGhostKeyMapping = new KeyMapping(
                 "key.wolfnmod.toggle_ghost",
-                InputUtil.Type.KEYSYM,
+                com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM,
                 GLFW.GLFW_KEY_UNKNOWN,
                 "category.wolfnmod.ghost"
         );
-        honkKeyBinding = new KeyBinding(
+        honkKeyMapping = new KeyMapping(
                 "key.wolfnmod.honk",
-                InputUtil.Type.KEYSYM,
+                com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM,
                 GLFW.GLFW_KEY_H,
                 "category.wolfnmod.honk"
         );
-        configScreenKeyBinding = new KeyBinding(
+        configScreenKeyMapping = new KeyMapping(
                 "key.wolfnmod.open_config",
-                InputUtil.Type.KEYSYM,
+                com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM,
                 GLFW.GLFW_KEY_F9,
                 "category.wolfnmod.radio"
         );
-        event.register(radioKeyBinding);
-        event.register(configKeyBinding);
-        event.register(toggleLineKeyBinding);
-        event.register(toggleGhostKeyBinding);
-        event.register(honkKeyBinding);
-        event.register(configScreenKeyBinding);
+        event.register(radioKeyMapping);
+        event.register(configKeyMapping);
+        event.register(toggleLineKeyMapping);
+        event.register(toggleGhostKeyMapping);
+        event.register(honkKeyMapping);
+        event.register(configScreenKeyMapping);
     }
 
     private static void registerGuiLayers(RegisterGuiLayersEvent event) {
-        event.registerAbove(VanillaGuiLayers.HOTBAR, "wolfmod_hud", (guiGraphics, deltaTracker) ->
-                WolfClient.renderHud(guiGraphics, deltaTracker.getGameTimeDeltaPartialTick(false)));
-        event.registerAbove(VanillaGuiLayers.HOTBAR, "wolfmod_fastest_lap", (guiGraphics, deltaTracker) ->
-                WolfClient.renderFastestLap(guiGraphics));
+        event.registerAbove(VanillaGuiLayers.HOTBAR,
+                net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("wolfmod", "hud"),
+                (guiGraphics, deltaTracker) ->
+                        WolfClient.renderHud(guiGraphics, deltaTracker.getGameTimeDeltaPartialTick(false)));
+        event.registerAbove(VanillaGuiLayers.HOTBAR,
+                net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("wolfmod", "fastest_lap"),
+                (guiGraphics, deltaTracker) -> WolfClient.renderFastestLap(guiGraphics));
     }
 
     private static void onClientTick(ClientTickEvent.Post event) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (radioKeyBinding != null && radioKeyBinding.consumeClick()) {
+        Minecraft client = Minecraft.getInstance();
+        if (radioKeyMapping != null && radioKeyMapping.consumeClick()) {
             WolfClient.startRadioRecording();
         }
-        if (configKeyBinding != null && configKeyBinding.consumeClick()) {
+        if (configKeyMapping != null && configKeyMapping.consumeClick()) {
             client.setScreen(new RadioConfigScreen());
         }
-        if (toggleLineKeyBinding != null && toggleLineKeyBinding.consumeClick()) {
+        if (toggleLineKeyMapping != null && toggleLineKeyMapping.consumeClick()) {
             boolean visible = dev.EfraGroup.wolfmod.client.ghost.GhostManagerClient.toggleLine();
             if (client.player != null) {
-                client.player.sendMessage(Text.literal(visible
+                client.player.displayClientMessage(Component.literal(visible
                         ? "[WolfMod] Linha de personal best ativada."
                         : "[WolfMod] Linha de personal best desativada."), false);
             }
         }
-        if (toggleGhostKeyBinding != null && toggleGhostKeyBinding.consumeClick()) {
+        if (toggleGhostKeyMapping != null && toggleGhostKeyMapping.consumeClick()) {
             boolean enabled = dev.EfraGroup.wolfmod.client.ghost.GhostManagerClient.toggleEnabled();
             if (client.player != null) {
-                client.player.sendMessage(Text.literal(enabled
+                client.player.displayClientMessage(Component.literal(enabled
                         ? "[WolfMod] Ghost ativado."
                         : "[WolfMod] Ghost desativado."), false);
             }
         }
-        if (honkKeyBinding != null && honkKeyBinding.consumeClick()) {
+        if (honkKeyMapping != null && honkKeyMapping.consumeClick()) {
             dev.EfraGroup.wolfmod.client.HonkManager.tryHonk();
         }
-        if (configScreenKeyBinding != null && configScreenKeyBinding.consumeClick()) {
-            client.setScreen(WolfConfigScreen.create(client.currentScreen));
+        if (configScreenKeyMapping != null && configScreenKeyMapping.consumeClick()) {
+            client.setScreen(WolfConfigScreen.create(client.screen));
         }
         WolfClient.endTick();
     }
@@ -226,19 +228,26 @@ public final class WolfmodNeoForgeClient {
         return new dev.EfraGroup.wolfmod.platform.WolfCommands.Source<>() {
             @Override
             public UUID playerUuid() {
-                return src.getPlayerOrException().getUuid();
+                // getPlayerOrException throws a checked CommandSyntaxException;
+                // commands only run for a player source here, so it can't fire,
+                // but the interface doesn't declare it.
+                try {
+                    return src.getPlayerOrException().getUUID();
+                } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+                    return null;
+                }
             }
 
             @Override
-            public void feedback(Text text) {
+            public void feedback(Component text) {
                 src.sendSuccess(() -> text, false);
             }
         };
     }
 
     private static void onScreenRenderPost(ScreenEvent.Render.Post event) {
-        if (event.getScreen() instanceof GameMenuScreen) {
-            WolfClient.renderPauseHud(event.getGuiGraphics(), event.getRenderTickCount().getGameTimeDeltaPartialTick(false));
+        if (event.getScreen() instanceof PauseScreen) {
+            WolfClient.renderPauseHud(event.getGuiGraphics(), event.getPartialTick());
         }
     }
 
@@ -247,20 +256,23 @@ public final class WolfmodNeoForgeClient {
      * matches the fabric hook: matrix stack is already camera-relative there,
      * which is what GhostLineRenderer expects.
      */
-    private static void onRenderLevelStage(net.neoforged.neoforge.client.event.RenderLevelStageEvent.AfterEntities event) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.world == null || client.player == null) {
+    private static void onRenderLevelStage(net.neoforged.neoforge.client.event.RenderLevelStageEvent event) {
+        if (event.getStage() != net.neoforged.neoforge.client.event.RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
             return;
         }
-        WolfClient.renderGhostTrail(event.getPoseStack(), client.getBufferBuilders().getEntityVertexConsumers(), client.gameRenderer.getCamera());
+        Minecraft client = Minecraft.getInstance();
+        if (client.level == null || client.player == null) {
+            return;
+        }
+        WolfClient.renderGhostTrail(event.getPoseStack(), client.renderBuffers().bufferSource(), event.getCamera());
     }
 
     static void onWolfConfig(WolfConfigPayload payload) {
-        MinecraftClient.getInstance().execute(() ->
+        Minecraft.getInstance().execute(() ->
                 WolfClient.handleWolfConfig(payload, WolfResponder.of(WolfNetwork.bridge())));
     }
 
     static void onGhostData(dev.EfraGroup.wolfmod.network.GhostDataPayload payload) {
-        MinecraftClient.getInstance().execute(() -> WolfClient.handleGhostData(payload));
+        Minecraft.getInstance().execute(() -> WolfClient.handleGhostData(payload));
     }
 }

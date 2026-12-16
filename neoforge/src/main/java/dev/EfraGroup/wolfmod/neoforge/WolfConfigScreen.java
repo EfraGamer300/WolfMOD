@@ -16,8 +16,8 @@ import java.awt.Color;
 import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.text.Text;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 
 /**
  * Config screen backed by Yet Another Config Lib, opened from Mod Menu.
@@ -32,11 +32,11 @@ public final class WolfConfigScreen {
     public static Screen create(Screen parent) {
         GhostConfig config = GhostConfig.get();
         return YetAnotherConfigLib.createBuilder()
-                .title(Text.literal("WolfMOD"))
+                .title(Component.literal("WolfMOD"))
                 .category(ConfigCategory.createBuilder()
-                        .name(Text.literal("Cronômetro"))
+                        .name(Component.literal("Cronômetro"))
                         .group(OptionGroup.createBuilder()
-                                .name(Text.literal("HUD"))
+                                .name(Component.literal("HUD"))
                                 .option(toggle("Mostrar cronômetro",
                                         "Mostra o painel do tempo de volta durante a corrida.",
                                         () -> config.useTimeTrialTimer,
@@ -56,9 +56,9 @@ public final class WolfConfigScreen {
                                 .build())
                         .build())
                 .category(ConfigCategory.createBuilder()
-                        .name(Text.literal("Ghost"))
+                        .name(Component.literal("Ghost"))
                         .group(OptionGroup.createBuilder()
-                                .name(Text.literal("Personal best"))
+                                .name(Component.literal("Personal best"))
                                 .option(toggle("Mostrar ghost",
                                         "Renderiza o barco e o piloto da sua melhor volta.",
                                         () -> config.renderPersonalBestGhost,
@@ -77,7 +77,7 @@ public final class WolfConfigScreen {
                                         value -> config.ghostPlaybackOffset = value))
                                 .build())
                         .group(OptionGroup.createBuilder()
-                                .name(Text.literal("Linha do personal best"))
+                                .name(Component.literal("Linha do personal best"))
                                 .option(toggle("Mostrar linha",
                                         "Desenha a trajetória da melhor volta no chão.",
                                         () -> config.renderPersonalBestLine,
@@ -105,8 +105,8 @@ public final class WolfConfigScreen {
             Consumer<Boolean> setter
     ) {
         return Option.<Boolean>createBuilder()
-                .name(Text.literal(name))
-                .description(OptionDescription.of(Text.literal(description)))
+                .name(Component.literal(name))
+                .description(OptionDescription.of(Component.literal(description)))
                 .binding(getter.get(), getter, setter)
                 .controller(TickBoxControllerBuilder::create)
                 .build();
@@ -119,15 +119,15 @@ public final class WolfConfigScreen {
             Consumer<Float> setter
     ) {
         return Option.<Float>createBuilder()
-                .name(Text.literal(name))
-                .description(OptionDescription.of(Text.literal(description)))
+                .name(Component.literal(name))
+                .description(OptionDescription.of(Component.literal(description)))
                 .binding(getter.get() * 100.0f,
                         () -> getter.get() * 100.0f,
                         value -> setter.accept(value / 100.0f))
                 .controller(option -> FloatSliderControllerBuilder.create(option)
                         .range(0.0f, 100.0f)
                         .step(1.0f)
-                        .formatValue(value -> Text.literal(String.format(Locale.ROOT, "%.0f%%", value))))
+                        .formatValue(value -> Component.literal(String.format(Locale.ROOT, "%.0f%%", value))))
                 .build();
     }
 
@@ -138,13 +138,13 @@ public final class WolfConfigScreen {
             Consumer<Float> setter
     ) {
         return Option.<Float>createBuilder()
-                .name(Text.literal(name))
-                .description(OptionDescription.of(Text.literal(description)))
+                .name(Component.literal(name))
+                .description(OptionDescription.of(Component.literal(description)))
                 .binding(getter.get(), getter, setter)
                 .controller(option -> FloatSliderControllerBuilder.create(option)
                         .range(0.5f, 2.0f)
                         .step(0.05f)
-                        .formatValue(value -> Text.literal(String.format(Locale.ROOT, "%.2fx", value))))
+                        .formatValue(value -> Component.literal(String.format(Locale.ROOT, "%.2fx", value))))
                 .build();
     }
 
@@ -153,12 +153,12 @@ public final class WolfConfigScreen {
             Consumer<GhostBoatType> setter
     ) {
         return Option.<GhostBoatType>createBuilder()
-                .name(Text.literal("Barco do ghost"))
-                .description(OptionDescription.of(Text.literal("Modelo de barco usado pelo ghost.")))
+                .name(Component.literal("Barco do ghost"))
+                .description(OptionDescription.of(Component.literal("Modelo de barco usado pelo ghost.")))
                 .binding(getter.get(), getter, setter)
                 .controller(option -> EnumControllerBuilder.create(option)
                         .enumClass(GhostBoatType.class)
-                        .formatValue(value -> Text.literal(value.name())))
+                        .formatValue(value -> Component.literal(value.name())))
                 .build();
     }
 
@@ -167,14 +167,14 @@ public final class WolfConfigScreen {
             Consumer<Integer> setter
     ) {
         return Option.<Integer>createBuilder()
-                .name(Text.literal("Offset do playback"))
-                .description(OptionDescription.of(Text.literal(
+                .name(Component.literal("Offset do playback"))
+                .description(OptionDescription.of(Component.literal(
                         "Antecipação do ghost em ticks: positivo começa antes, negativo depois.")))
                 .binding(getter.get(), getter, setter)
                 .controller(option -> IntegerSliderControllerBuilder.create(option)
                         .range(-100, 100)
                         .step(1)
-                        .formatValue(value -> Text.literal(value + " ticks")))
+                        .formatValue(value -> Component.literal(value + " ticks")))
                 .build();
     }
 
@@ -183,8 +183,8 @@ public final class WolfConfigScreen {
             Consumer<Color> setter
     ) {
         return Option.<Color>createBuilder()
-                .name(Text.literal("Cor da linha"))
-                .description(OptionDescription.of(Text.literal("Cor da trajetória do personal best.")))
+                .name(Component.literal("Cor da linha"))
+                .description(OptionDescription.of(Component.literal("Cor da trajetória do personal best.")))
                 .binding(getter.get(), getter, setter)
                 .controller(option -> ColorControllerBuilder.create(option).allowAlpha(true))
                 .build();

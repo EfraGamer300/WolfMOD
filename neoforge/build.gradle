@@ -7,19 +7,43 @@ architectury {
     neoForge()
 }
 
+loom {
+    // The shared accesswidener is authored in Yarn; NeoForge needs the Mojang
+    // equivalent (same member, Mojang names).
+    accessWidenerPath = file('src/main/resources/wolfmod-neoforge.accesswidener')
+}
+
+// Produced by remapCommonToMojang (below); consumed by compile + shadow.
+def commonMojangFiles = files(layout.buildDirectory.file('remap-tool/common-mojang.jar'))
+
 configurations {
-    common {
+    // The :common in Yarn, used only as the INPUT of the remap task.
+    commonYarn {
         canBeResolved = true
         canBeConsumed = false
     }
-    compileClasspath.extendsFrom common
-    runtimeClasspath.extendsFrom common
-    developmentNeoForge.extendsFrom common
+    // The remapped (Mojang-named) :common, consumed by compile + shadow.
+    commonMojang {
+        canBeResolved = true
+        canBeConsumed = false
+    }
+    compileClasspath.extendsFrom commonMojang
+    runtimeClasspath.extendsFrom commonMojang
+    developmentNeoForge.extendsFrom commonMojang
 
     shadowBundle {
         canBeResolved = true
         canBeConsumed = false
     }
+    // tiny-remapper + deps for the build tool.
+    remapTool {
+        canBeResolved = true
+        canBeConsumed = false
+    }
+
+    // Wire the remapped jar in at declaration time (before anything resolves).
+    commonMojang.dependencies.add(dependencies.create(commonMojangFiles))
+    shadowBundle.dependencies.add(dependencies.create(commonMojangFiles))
 }
 
 repositories {
@@ -32,32 +56,98 @@ repositories {
 dependencies {
     neoForge "net.neoforged:neoforge:${rootProject.neoforge_version}"
 
-    // O modulo :neoforge nao usa a API do Architectury, entao essa dependencia e
-    // opcional. Sem ela o :neoforge ainda funciona, porque o common so depende
-    // das facades em dev.EfraGroup.wolfmod.platform.
-    // modImplementation "dev.architectury:architectury-neoforge:${rootProject.architectury_api_version}"
-
     implementation "com.alphacephei:vosk:${rootProject.vosk_version}"
 
-    // Tela de configuracao (YACL neoforge, Mojmap): compileOnly, igual ao
-    // fabric. Em runtime o jogador instala o YACL original.
     compileOnly files(rootProject.file('libs/yet-another-config-lib-3.6.2-neoforge.jar'))
 
-    common(project(path: ':common', configuration: 'namedElements')) { transitive false }
-    shadowBundle project(path: ':common', configuration: 'transformProductionNeoForge')
+    // :common is authored in Yarn; remapCommonToMojang converts it so this
+    // module compiles against the Mojang-named Minecraft.
+    commonYarn(project(path: ':common', configuration: 'namedElements')) { transitive false }
+
+    remapTool "net.fabricmc:tiny-remapper:0.10.3"
 }
 
-processResources {
-    inputs.property 'version', project.version
+// The remapped jar is produced by our task, so every consumer waits for it.
+tasks.named('compileJava') { dependsOn 'remapCommonToMojang' }
+tasks.named('shadowJar') { dependsOn 'remapCommonToMojang' }
+tasks.named('remapSourcesJar') { dependsOn 'remapCommonToMojang' }
 
-    filesMatching('META-INF/neoforge.mods.toml') {
-        expand 'version': project.version
+def remapToolClasses = layout.buildDirectory.dir('remap-tool/classes')
+def commonYarnJar = layout.buildDirectory.file('remap-tool/common-yarn.jar')
+def commonMojangJar = layout.buildDirectory.file('remap-tool/common-mojang.jar')
+
+// Mappings files live in the Gradle cache under version-derived directory
+// names the loom builds. Rather than reconstruct those names by hand, search
+// for the expected file under each project's cache directory.
+def findCachedFile = { String dirPrefix, String fileName, String prefer ->
+    File base = new File(gradle.gradleUserHomeDir, "caches/fabric-loom/${rootProject.minecraft_version}")
+    List<File> dirs = base.listFiles()?.findAll {
+        it.isDirectory() && it.name.startsWith(dirPrefix) && new File(it, fileName).isFile()
+    }?.toList() ?: []
+    if (dirs.isEmpty()) {
+        throw new GradleException("No '${dirPrefix}' cache dir containing '${fileName}' under ${base}")
     }
+    // Prefer the dir whose name mentions the wanted token (e.g. 'neoforge').
+    File dir = dirs.find { it.name.contains(prefer) } ?: dirs.sort { it.name.size() }.first()
+    return new File(dir, fileName)
+}
+// Pure Yarn mappings (the 'arch-quilt'/loader-suffixed dirs are variants).
+def yarnMappings = findCachedFile("net.fabricmc.yarn.", "mappings.tiny", "build.8-v2").with {
+    // Exact-name preference: the plain '-v2' dir, not '-forge'/'-neoforge'.
+    File base = new File(gradle.gradleUserHomeDir, "caches/fabric-loom/${rootProject.minecraft_version}")
+    File plain = base.listFiles()?.find {
+        it.isDirectory() && it.name.matches("net\\.fabricmc\\.yarn\\..*-v2") && new File(it, "mappings.tiny").isFile()
+    }
+    plain != null ? new File(plain, "mappings.tiny") : it
+}
+def mojangMappings = findCachedFile("loom.mappings.", "mappings-mojang.tiny", "neoforge")
+
+tasks.register('compileRemapTool', JavaCompile) {
+    source = fileTree('src/buildtools/java')
+    classpath = configurations.remapTool
+    destinationDirectory.set(remapToolClasses)
+    options.release = 21
+}
+
+tasks.register('packCommonYarn', Jar) {
+    dependsOn ':common:classes'
+    from(project(':common').layout.buildDirectory.dir('classes/java/main'))
+    archiveFileName.set('common-yarn.jar')
+    destinationDirectory.set(layout.buildDirectory.dir('remap-tool'))
+}
+
+tasks.register('remapCommonToMojang', JavaExec) {
+    dependsOn 'compileRemapTool', 'packCommonYarn'
+    classpath = files(remapToolClasses) + configurations.remapTool
+    mainClass = 'dev.EfraGroup.wolfmod.buildtools.RemapCommon'
+    // The Mojang-named Minecraft jar is on the compile classpath; pick it out.
+    doFirst {
+        def mcJar = configurations.compileClasspath.files.find {
+            it.name.contains('minecraft-merged') && it.name.contains('neoforge')
+        }
+        if (mcJar == null) {
+            throw new GradleException('Mojang-named Minecraft jar not found on compileClasspath')
+        }
+        args commonYarnJar.get().asFile.absolutePath,
+                commonMojangJar.get().asFile.absolutePath,
+                yarnMappings.absolutePath,
+                mojangMappings.absolutePath,
+                mcJar.absolutePath
+    }
+    inputs.files commonYarnJar, file('src/buildtools/java')
+    outputs.file commonMojangJar
 }
 
 shadowJar {
     configurations = [project.configurations.shadowBundle]
     archiveClassifier = 'dev-shadow'
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('META-INF/neoforge.mods.toml') {
+        expand 'version': project.version
+    }
 }
 
 remapJar {

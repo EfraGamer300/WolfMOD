@@ -39,7 +39,9 @@ subprojects {
         // -- mensagem enganosa: essa propriedade nao existe, o valor e derivado da
         // plataforma (isNeoForge / ForgeProvider.usesMojangAtRuntime).
         // O :common nao e loader nenhum, entao fica fora tambem.
-        def loomName = loom.platform.toString().toLowerCase()
+        // loom.platform e Provider<Platform>: toString() da "provider(?)".
+        // Decidimos pelo nome do projeto (mesma convencao do settings.gradle).
+        def loomName = project.name.toLowerCase()
         if (loomName == 'fabric' || loomName == 'quilt') {
             mixin {
                 defaultRefmapName = "WolfMOD-common-common-refmap.json"
@@ -55,7 +57,7 @@ subprojects {
         // ("Failed to remap minecraft"). O :common fica em yarn, que e onde o
         // codigo compartilhado esta escrito; o architectury-plugin remapeia o jar
         // do :common para Mojang/SRG ao gerar os artefatos de Forge e NeoForge.
-        def platformName = loom.platform.toString().toLowerCase()
+        def platformName = project.name.toLowerCase()
         if (platformName == 'neoforge' || platformName == 'forge') {
             mappings loom.officialMojangMappings()
         } else {
